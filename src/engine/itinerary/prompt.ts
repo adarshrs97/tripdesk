@@ -7,7 +7,7 @@ export const PROMPT_VERSION = 1;
 // Indian phone shapes: optional +91/91/0 prefix; 10 digits, 5-5 (first group may be in parentheses),
 // 3-3-4 / 4-3-3 groups, or landline 3-4 digit STD + 4 + 3. Separators: single space, dot or hyphen.
 const PHONE_RE = /(?<![\d-])(?:\+?91[ .-]?|0)?(?:\d{10}|\(?\d{5}\)?[ .-]?\d{5}|\d{3}[ .-]\d{3}[ .-]\d{4}|\d{4}[ .-]\d{3}[ .-]\d{3}|\d{3,4}[ .-]?\d{4}[ .-]?\d{3})(?!\d)/g;
-const PRICE_RE = /(?:₹|\bRs\.?|\bINR)\s*\d[\d,]*(?:\.\d+)?/gi;
+export const PRICE_RE = /(?:₹|\bRs\.?|\bINR)\s*\d[\d,]*(?:\.\d+)?/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 export function findPersonalData(text: string): { phones: string[]; emails: string[] } {
