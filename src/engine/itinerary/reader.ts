@@ -38,19 +38,20 @@ function candidates(text: string): string[] {
   return out;
 }
 
-/** Straighten smart double quotes and drop trailing commas (string-aware). */
+/** Straighten smart double quotes used as delimiters and drop trailing commas (string-aware). */
 function clean(s: string): string {
-  s = s.replace(/[\u201c\u201d]/g, '"');
   let out = '';
   let inStr = false;
+  let smart = false; // current string was opened by a smart quote
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (inStr) {
+      if (c === '\\') { out += c + (s[++i] ?? ''); continue; }
+      if (c === '"' || (smart && c === '”')) { inStr = false; out += '"'; continue; }
       out += c;
-      if (c === '\\') { out += s[++i] ?? ''; } else if (c === '"') inStr = false;
       continue;
     }
-    if (c === '"') { inStr = true; out += c; continue; }
+    if (c === '"' || c === '“' || c === '”') { inStr = true; smart = c !== '"'; out += '"'; continue; }
     if (c === ',') {
       let j = i + 1;
       while (j < s.length && /\s/.test(s[j])) j++;
@@ -105,6 +106,8 @@ function repair(s: string): string | null {
     body += '"';
   }
   body = body.replace(/\s+$/, '');
+  // A cut inside an object key leaves a lone string in key position: drop it.
+  if (frames[frames.length - 1].ch === '{') body = body.replace(/([{,])\s*"(?:[^"\\]|\\.)*"$/, '$1');
   // Remove a dangling `"key":`, a lone key, or trailing comma left by the cut.
   body = body.replace(/,?\s*"(?:[^"\\]|\\.)*"\s*:\s*$/, '').replace(/,\s*$/, '');
   for (let i = frames.length - 1; i >= 0; i--) body += frames[i].ch === '{' ? '}' : ']';

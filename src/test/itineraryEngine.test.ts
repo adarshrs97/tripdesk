@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readClaudeReply } from '../engine/itinerary/reader';
 import { withIds, stripIds, INTEREST_OPTIONS, ItineraryContent } from '../engine/itinerary/types';
 
 const sample = (): ItineraryContent => ({
@@ -51,8 +52,6 @@ describe('itinerary types', () => {
     expect(stripIds(withIds(x))).toEqual(x);
   });
 });
-
-import { readClaudeReply } from '../engine/itinerary/reader';
 
 const sixDay = (): ItineraryContent => ({
   ...sample(),
@@ -133,5 +132,28 @@ describe('itinerary reader', () => {
     const r = readClaudeReply('I would love to help, what dates are you travelling?');
     expect(r.ok).toBe('none');
     if (r.ok === 'none') expect(r.reason).toContain('No itinerary');
+  });
+
+  it('reader keeps smart quotes inside values when repairing trailing commas', () => {
+    const c = sample(); c.highlights = ['the “Backwaters” cruise'];
+    const json = JSON.stringify(c, null, 2).replace('"Vehicle"', '"Vehicle",');
+    const r = readClaudeReply('```json\n' + json + '\n```');
+    expect(r.ok).toBe('full');
+    if (r.ok === 'full') expect(r.content.highlights[0]).toBe('the “Backwaters” cruise');
+  });
+
+  it('reader keeps smart quotes in values of a truncated reply', () => {
+    const c = sixDay(); c.highlights = ['the “Backwaters” cruise'];
+    const full = JSON.stringify(c, null, 2);
+    const r = readClaudeReply('```json\n' + full.slice(0, full.indexOf('"Item 5b"') + 4), 6);
+    expect(r.ok).toBe('partial');
+    if (r.ok === 'partial') expect(r.content.highlights[0]).toBe('the “Backwaters” cruise');
+  });
+
+  it('reader repairs a reply cut mid-key outside days', () => {
+    const full = JSON.stringify(sample(), null, 2);
+    const r = readClaudeReply('```json\n' + full.slice(0, full.indexOf('"packingT') + 9));
+    expect(r.ok).toBe('full');
+    if (r.ok === 'full') { expect(r.content.packingTips).toEqual([]); expect(r.content.exclusions).toEqual(['Entry tickets']); }
   });
 });
