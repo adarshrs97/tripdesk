@@ -188,9 +188,10 @@ export class ItineraryService {
     const it = await ItineraryService.require(id);
     if (it.history.length === 0) throw new Error('Nothing to undo.');
     const [prev, ...rest] = it.history;
-    const { data, error } = await supabase.from(TABLE).update({ content: prev, history: rest }).eq('id', id).select().single();
-    if (error || !data) fail('undo', error);
-    return rowToItinerary(data);
+    const { data, error } = await supabase.from(TABLE).update({ content: prev, history: rest }).eq('id', id).eq('updated_at', it.updatedAt).select();
+    if (error) fail('undo', error);
+    if (!data || data.length === 0) throw new Error('This itinerary was changed by someone else. Reload and try again.');
+    return rowToItinerary(data[0]);
   }
 
   /** Admin only (enforced by RLS). */

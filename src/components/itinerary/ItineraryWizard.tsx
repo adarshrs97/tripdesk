@@ -13,6 +13,7 @@ import { PasteReplyStep } from './PasteReplyStep';
 import { ItineraryEditor } from './ItineraryEditor';
 import { personalDataWarning, scrubInputs } from './wizardLogic';
 import { ItineraryLibrary } from './ItineraryLibrary';
+import { setUnsaved } from '../../lib/unsavedChanges';
 import { deepLinkDecision, hashParams } from './libraryLogic';
 
 type Step = 'start' | 'inputs' | 'copy' | 'paste' | 'review' | 'share';
@@ -41,6 +42,14 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
   const [error, setError] = useState<string | null>(null);
   const saveInFlight = useRef(false);
   const [editorDirty, setEditorDirty] = useState(false);
+  useEffect(() => {
+    setUnsaved('itinerary-editor', editorDirty);
+    if (!editorDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [editorDirty]);
+  useEffect(() => () => setUnsaved('itinerary-editor', false), []);
   const startAnother = () => {
     if (editorDirty && !window.confirm('You have unsaved changes. Start another itinerary and lose them?')) return;
     setEditorDirty(false);
@@ -69,6 +78,7 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
       const openId = params.get('open');
       const quoteParam = params.get('quote');
       if (!openId && !quoteParam) return;
+      setError(null);
       // Runs twice under StrictMode in dev; both runs do the same idempotent work.
       const clear = () => { if (window.location.hash.includes('?')) window.location.hash = 'itineraries'; };
       const fail = (e: unknown) => { setError(e instanceof Error ? e.message : String(e)); clear(); };
@@ -175,8 +185,9 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
         <h1 className="text-lg font-bold text-ink">Itinerary Builder</h1>
       </div>
 
+      {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
+
       {view === 'library' && <ItineraryLibrary onNew={openNew} onOpen={openExisting} />}
-      {view === 'library' && error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
 
       {view === 'wizard' && step === 'start' && (
         <div className="space-y-4">
@@ -217,7 +228,6 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
               ))}
             </div>
           )}
-          {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
         </div>
       )}
 
@@ -232,7 +242,7 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
       )}
 
       {view === 'wizard' && step === 'paste' && (
-        <PasteReplyStep inputs={inputs} saving={saving} error={error} onBack={() => setStep('copy')} onSave={save} />
+        <PasteReplyStep inputs={inputs} saving={saving} error={null} onBack={() => setStep('copy')} onSave={save} />
       )}
 
       {view === 'wizard' && (step === 'review' || step === 'share') && ready && (

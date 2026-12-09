@@ -75,6 +75,16 @@ describe('renderPrintHtml', () => {
   });
 });
 
+describe('trip facts', () => {
+  it('omits the start/end pill unless both are set', () => {
+    const c = make(3);
+    expect(renderPrintHtml(c, brand)).toContain('Kochi → Kochi');
+    c.trip.end = '';
+    expect(renderPrintHtml(c, brand)).not.toContain('→');
+    expect(renderWhatsApp(c, brand).join('')).not.toContain('→');
+  });
+});
+
 describe('renderEmail', () => {
   it('email subject equals title', () => {
     const e = renderEmail(make(3), brand);

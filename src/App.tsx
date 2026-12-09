@@ -1,5 +1,6 @@
 import React, { useState, lazy, Suspense } from 'react';
 import { ViewId } from './types';
+import { confirmLeave } from './lib/unsavedChanges';
 import { SupplierProvider } from './context/SupplierContext';
 import { AuthProvider } from './context/AuthContext';
 import { ModuleProvider } from './context/ModuleContext';
@@ -76,6 +77,7 @@ const AppContent: React.FC = () => {
   }, [currentView]);
 
   const handleNavigate = (view: ViewId) => {
+    if (view !== currentView && !confirmLeave()) return;
     window.location.hash = view;
     setCurrentView(view);
   };

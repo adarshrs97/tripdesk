@@ -131,6 +131,19 @@ describe('ItineraryService (logic, in-memory db)', () => {
     await expect(ItineraryService.undo(a.id)).rejects.toThrow(/nothing to undo/i);
   });
 
+  it('undo rejects when the row changed underneath (stale updated_at)', async () => {
+    const a = await ItineraryService.create(inputs, { supplierId: 'S1' });
+    let cur = await ItineraryService.save({ ...a, content: content('v1') });
+    cur = await ItineraryService.save({ ...cur, content: content('v2') });
+    const realRequire = (ItineraryService as any).require;
+    const spy = vi.spyOn(ItineraryService as any, 'require').mockImplementationOnce((async (id: string) => {
+      const it = await realRequire.call(ItineraryService, id);
+      return { ...it, updatedAt: '1999-01-01T00:00:00Z' };
+    }) as any);
+    await expect(ItineraryService.undo(a.id)).rejects.toThrow(/changed by someone else/);
+    spy.mockRestore();
+  });
+
   it('linkQuote rejects other supplier, accepts same, clears with null', async () => {
     tables.quotes.push({ id: 'q-same', supplier_id: 'S1' }, { id: 'q-other', supplier_id: 'S2' });
     const a = await ItineraryService.create(inputs, { supplierId: 'S1' });

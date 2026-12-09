@@ -54,6 +54,7 @@ export const TripInputsStep: React.FC<Props> = ({ inputs, onChange, onBack, onNe
           placeholder="e.g. 6 days Kochi to Trivandrum for a family of 4, likes nature and backwaters, relaxed pace, 3-star hotels"
           onChange={(e) => set('rawText', e.target.value)} />
       ) : null}
+      {inputs.mode === 'text' && <p className="text-xs text-ink-soft">Leave out the customer's name, phone and email — they're not needed for the plan.</p>}
       {inputs.mode === 'text' && (
         <label className="flex items-center gap-2 text-xs text-ink">
           <input type="checkbox" checked={inputs.includeGuestName} onChange={(e) => set('includeGuestName', e.target.checked)} />

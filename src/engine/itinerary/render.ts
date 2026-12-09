@@ -36,7 +36,8 @@ function safeLogo(url?: string): string | null {
 
 function tripFacts(c: ItineraryContent): string[] {
   const t = c.trip;
-  const facts = [`${t.days} Days / ${t.nights} Nights`, `${t.start} → ${t.end}`];
+  const facts = [`${t.days} Days / ${t.nights} Nights`];
+  if (t.start && t.end) facts.push(`${t.start} → ${t.end}`);
   if (t.groupSize) facts.push(`${t.groupSize} Travellers`);
   if (t.vehicle) facts.push(t.vehicle);
   return facts;
