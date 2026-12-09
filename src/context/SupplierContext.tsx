@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { SupplierProfile } from '../types';
-import { INITIAL_SUPPLIERS } from '../data/initialSuppliers';
+import { INITIAL_SUPPLIERS, LEGACY_SUPPLIER_IDS } from '../data/initialSuppliers';
 
 interface SupplierContextType {
   suppliers: SupplierProfile[];
@@ -20,7 +20,14 @@ export const SupplierProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
-        return JSON.parse(stored);
+        // Re-key profiles saved under the old local-only ids so contracts resolve to the right company.
+        const parsed: SupplierProfile[] = JSON.parse(stored);
+        return parsed.map((s) => {
+          const newId = LEGACY_SUPPLIER_IDS[s.id];
+          if (!newId) return s;
+          const seed = INITIAL_SUPPLIERS.find((x) => x.id === newId);
+          return { ...seed, ...s, id: newId, email: s.email || seed?.email || '', contactPerson: s.contactPerson || seed?.contactPerson };
+        });
       }
     } catch (e) {
       console.error('Failed to load supplier profiles from storage', e);
@@ -29,7 +36,7 @@ export const SupplierProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const [activeSupplierId, setActiveSupplierId] = useState<string>(() => {
-    return suppliers.find(s => s.isDefault)?.id || suppliers[0]?.id || 'supplier-starciti-group';
+    return suppliers.find(s => s.isDefault)?.id || suppliers[0]?.id || INITIAL_SUPPLIERS[0].id;
   });
 
   useEffect(() => {

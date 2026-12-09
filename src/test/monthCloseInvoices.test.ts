@@ -315,8 +315,8 @@ describe('Milestone 5: Month-Close, Locked Invoicing, Gap-Free Series & PDF Test
   describe('5. Playwright Server-Side PDF & Annexure Generation', () => {
     it('generates a valid, non-empty PDF file and comparison screenshot', async () => {
       const review = InvoiceService.getReviewDetails('vtl', '2026-08');
-      const testPdfPath = 'public/invoices/test_vtl_aug2026.pdf';
-      const testPngPath = 'public/invoices/test_vtl_aug2026.png';
+      const testPdfPath = 'out/invoices/test_vtl_aug2026.pdf';
+      const testPngPath = 'out/invoices/test_vtl_aug2026.png';
 
       const res = await generateInvoicePdf(review.rendered, {
         outputPath: testPdfPath,

@@ -101,6 +101,11 @@ export interface InvoiceTemplate {
   status: 'draft' | 'published' | 'archived';
   description?: string;
   pricingModelId: 'monthly_fixed' | 'per_trip_package' | 'per_km' | 'per_hour' | 'slab' | 'per_day';
+  /**
+   * Fixed print layout. 'format_a_monthly' and 'format_b_itemised' reproduce the two
+   * invoices currently in use (requirements section 4.4b) exactly; omit for a free-form template.
+   */
+  layout?: 'format_a_monthly' | 'format_b_itemised';
   pageSetup: {
     orientation: 'portrait' | 'landscape';
     paperSize: 'A4' | 'Letter';

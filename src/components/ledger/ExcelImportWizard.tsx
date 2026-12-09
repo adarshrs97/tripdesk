@@ -205,13 +205,17 @@ export const ExcelImportWizard: React.FC<ExcelImportWizardProps> = ({
   };
 
   // Commit Parsed Entries to Starciti Ledger
-  const handleCommitToLedger = () => {
+  const handleCommitToLedger = async () => {
     if (!selectedContractId || parsedEntries.length === 0) return;
 
-    // Save each parsed entry into ledgerService for the chosen contract and month
-    parsedEntries.forEach((entry) => {
-      ledgerService.saveEntry(selectedContractId, selectedMonth, entry);
-    });
+    // Idempotent import (vehicle + date + start KM) into the chosen contract-month, then save to the database
+    // so the imported log book survives a refresh (it was only kept in browser memory before).
+    ledgerService.importEntries(selectedContractId, selectedMonth, parsedEntries);
+    const res = await ledgerService.saveMonthToDb(selectedContractId, selectedMonth, ledgerService.getEntries(selectedContractId, selectedMonth));
+    if (res.error) {
+      alert(`Imported into this session, but not saved to the database: ${res.error}`);
+      return;
+    }
 
     setSaveSuccess(true);
     setTimeout(() => {

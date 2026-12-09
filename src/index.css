@@ -7,13 +7,16 @@
   --card: #FFFFFF;
   --ink: #14181B;
   --ink-soft: #3B4643;
-  --ink-faint: #4E5A56;
-  --line: #DEE4E2;
+  --ink-faint: #46524E;
+  --line: #CBD3D0;
+  /* Form-control edges: >= 3:1 against white and the paper background (WCAG 1.4.11) */
+  --control-border: #6B7772;
+  --control-placeholder: #56615C;
   --line-soft: #EAEEEC;
   --brand: #0B6E63;
   --brand-dark: #084F47;
   --brand-tint: #E2EFEC;
-  --amber: #B9762A;
+  --amber: #9A5B12;
   --amber-tint: #F7EADA;
   --amber-ink: #7A4E17;
   --red: #B3261E;
@@ -58,4 +61,62 @@ h1, h2, h3, h4, h5, h6 {
   body {
     background: #ffffff !important;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Accessible form controls (applied app-wide so every form gets them)
+   --------------------------------------------------------------------------- */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']),
+select,
+textarea {
+  border-color: var(--control-border) !important;
+  border-width: 1px;
+  border-style: solid;
+  color: var(--ink);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--control-placeholder) !important;
+  opacity: 1;
+}
+
+input:not([type='checkbox']):not([type='radio']):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--brand) !important;
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 3px rgba(11, 110, 99, 0.35) !important;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background-color: #E9EDEC !important;
+  color: #3F4945 !important;
+  border-style: dashed !important;
+  cursor: not-allowed;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--brand);
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+
+/* Visible keyboard focus on every interactive element */
+a:focus-visible,
+button:focus-visible,
+[role='tab']:focus-visible,
+[role='radio']:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--brand) !important;
+  outline-offset: 2px;
+}
+
+/* Labels sitting above inputs read as clearly as body text */
+label {
+  color: inherit;
 }

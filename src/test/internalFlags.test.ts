@@ -18,6 +18,17 @@ import { InvoiceService } from '../services/invoiceService';
 import { generateInvoicePdf, generateInvoiceHtml } from '../services/pdfGenerator';
 import { createTestClient, assertTestDatabaseGuard, TEST_PG_CONFIG } from './testDbHelper';
 
+/** Test DB only: retire earlier test invoices for this contract/period (one live invoice per period is now enforced). */
+async function retireTestInvoices(contractId: string, periodFrom: string) {
+  const c = await createTestClient();
+  try {
+    await c.query("UPDATE invoices SET status = 'cancelled' WHERE contract_id = $1 AND period_from = $2 AND status <> 'cancelled'", [contractId, periodFrom]);
+  } finally {
+    await c.end();
+  }
+}
+
+
 describe('Milestone 7c: Internal Notes & Flags (Severity, Resurfacing, Zero-Leakage & RLS)', () => {
   let client: Client;
 
@@ -385,6 +396,7 @@ describe('Milestone 7c: Internal Notes & Flags (Severity, Resurfacing, Zero-Leak
   // 4. INVOICING & CUSTOMER INTEGRATION ZERO-LEAKAGE
   describe('4. Invoice Snapshots & Customer Integration Zero-Leakage', () => {
     it('proves issued invoice snapshotJson contains zero internal_flags data', async () => {
+      await retireTestInvoices('b0000000-0000-0000-0000-000000000001', '2026-08-01');
       const issued = await ServerInvoiceService.issueInvoice({
         supplierId: 'a0000000-0000-0000-0000-000000000002',
         customerId: vtlCustomerId,

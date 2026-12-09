@@ -12,20 +12,24 @@ export interface AppUserRecord {
   isActive: boolean;
   createdAt?: string;
   lastLoginAt?: string | null;
+  driverId?: string | null;
 }
 
 interface AuthContextType {
   currentUser: User | null;
   session: Session | null;
   loading: boolean;
+  /** Signed in, but the sign-in has no active user record: the app shows a 'not set up' screen. */
+  accountIssue: { email: string; reason: 'not_set_up' | 'inactive' } | null;
   allUsers: AppUserRecord[];
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   setCurrentRole: (role: UserRole) => void;
   canAccess: (minRole?: UserRole) => boolean;
-  inviteUser: (user: { name: string; email: string; phone?: string; role: UserRole }) => Promise<void>;
+  inviteUser: (user: { name: string; email: string; phone?: string; role: UserRole; driverId?: string | null }) => Promise<void>;
   toggleUserStatus: (userId: string, active: boolean) => Promise<void>;
   updateUserRole: (userId: string, role: UserRole) => Promise<void>;
+  linkDriver: (userId: string, driverId: string | null) => Promise<void>;
 }
 
 const ROLE_PRIORITY: Record<UserRole, number> = {
@@ -41,6 +45,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [accountIssue, setAccountIssue] = useState<AuthContextType['accountIssue']>(null);
   const [allUsers, setAllUsers] = useState<AppUserRecord[]>([]);
 
   const resolveUserFromSession = async (authUser: { id: string; email?: string; user_metadata?: Record<string, any> }) => {
@@ -52,14 +57,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .or(`id.eq.${authUser.id},email.eq.${authUser.email}`)
           .maybeSingle();
 
+        if (!error && data && data.is_active === false) {
+          setCurrentUser(null);
+          setAccountIssue({ email: authUser.email || '', reason: 'inactive' });
+          return;
+        }
         if (!error && data) {
+          setAccountIssue(null);
           setCurrentUser({
             id: data.id,
             name: data.name || authUser.user_metadata?.name || 'Authorized User',
             email: data.email || authUser.email || '',
             role: data.role as UserRole,
             phone: data.phone || undefined,
+            driverId: data.driver_id || undefined,
           });
+          return;
+        }
+        if (!error) {
+          // Signed in but no user record: the database would refuse every read and save,
+          // so do not pretend to be an administrator.
+          setCurrentUser(null);
+          setAccountIssue({ email: authUser.email || '', reason: 'not_set_up' });
           return;
         }
       }
@@ -67,7 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('Could not query app_users table:', e);
     }
 
-    // Fallback strictly from Supabase Auth JWT user metadata
+    // Fallback from Supabase Auth user metadata (only when the user table cannot be reached)
     const userRole = (authUser.user_metadata?.role as UserRole) || 'admin';
     setCurrentUser({
       id: authUser.id,
@@ -117,6 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               isActive: u.is_active,
               createdAt: u.created_at,
               lastLoginAt: u.last_login_at,
+              driverId: u.driver_id,
             }))
           );
         }
@@ -172,6 +192,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    setAccountIssue(null);
     if (isSupabaseConfigured) {
       await supabase.auth.signOut();
     }
@@ -185,7 +206,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser((prev) => (prev ? { ...prev, role } : null));
   };
 
-  const inviteUser = async (newUserData: { name: string; email: string; phone?: string; role: UserRole }) => {
+  const inviteUser = async (newUserData: { name: string; email: string; phone?: string; role: UserRole; driverId?: string | null }) => {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase
         .from('app_users')
@@ -194,6 +215,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: newUserData.email,
           phone: newUserData.phone || null,
           role: newUserData.role,
+          driver_id: newUserData.role === 'driver' ? newUserData.driverId || null : null,
           is_active: true,
         })
         .select()
@@ -209,6 +231,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           role: data.role,
           isActive: data.is_active,
           createdAt: data.created_at,
+          driverId: data.driver_id,
         },
       ]);
     }
@@ -230,6 +253,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAllUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
   };
 
+  /** Links a driver sign-in to the driver record, so the driver app knows whose trips and vehicle to show. */
+  const linkDriver = async (userId: string, driverId: string | null) => {
+    if (isSupabaseConfigured) {
+      const { error } = await supabase.from('app_users').update({ driver_id: driverId }).eq('id', userId);
+      if (error) throw error;
+    }
+    setAllUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, driverId } : u)));
+  };
+
   const canAccess = (minRole?: UserRole): boolean => {
     if (!minRole) return true;
     if (!currentUser) return false;
@@ -242,6 +274,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentUser,
         session,
         loading,
+        accountIssue,
         allUsers,
         login,
         logout,
@@ -250,6 +283,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         inviteUser,
         toggleUserStatus,
         updateUserRole,
+        linkDriver,
       }}
     >
       {children}

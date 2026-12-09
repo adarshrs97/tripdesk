@@ -603,6 +603,10 @@ export class AccountsService {
     let contracts: any[] = [];
     let suppliers: any[] = [];
 
+    const [yy, mm] = monthYear.split('-').map(Number);
+    const monthStart = `${monthYear}-01`;
+    const monthEnd = `${monthYear}-${String(new Date(yy, mm, 0).getDate()).padStart(2, '0')}`;
+
     if (isSupabaseConfigured) {
       try {
         const { data: vData } = await supabase
@@ -611,17 +615,36 @@ export class AccountsService {
           .eq('is_active', true);
         if (vData) vehicles = vData;
 
-        const { data: invData } = await supabase
+        // Column names match the real schema (the old query asked for invoice_date / paid_amount /
+        // vehicle_plate etc., failed silently and every report showed zeros).
+        const { data: invData, error: invErr } = await supabase
           .from('invoices')
-          .select('id, invoice_number, customer_id, contract_id, supplier_id, invoice_date, due_date, total_amount, paid_amount, paid_tds, status, vehicle_plate');
-        if (invData) invoices = invData;
+          .select('id, invoice_number, customer_id, contract_id, supplier_id, issue_date, due_date, period_from, period_to, total_amount, status, bill_to:snapshot_json->customer');
+        if (invErr) console.warn('Report: invoices query failed', invErr.message);
+        const { data: payData } = await supabase.from('payments').select('invoice_id, amount_received, tds_deducted');
+        const { data: custData } = await supabase.from('customers').select('id, name');
+        const { data: supData } = await supabase.from('supplier_profiles').select('id, trade_name');
+        if (invData) {
+          invoices = invData.map((i: any) => {
+            const pays = (payData || []).filter((p: any) => p.invoice_id === i.id);
+            return {
+              ...i,
+              invoice_date: i.issue_date,
+              paid_amount: pays.reduce((a: number, p: any) => a + Number(p.amount_received || 0), 0),
+              paid_tds: pays.reduce((a: number, p: any) => a + Number(p.tds_deducted || 0), 0),
+              customer_name: (custData || []).find((c: any) => c.id === i.customer_id)?.name || i.bill_to?.name,
+              supplier_name: (supData || []).find((x: any) => x.id === i.supplier_id)?.trade_name,
+            };
+          });
+        }
 
-        const { data: tripData } = await supabase
+        const { data: tripData, error: tripErr } = await supabase
           .from('trip_ledger')
-          .select('id, vehicle_id, contract_id, date, km_run, billing_amount, driver_bata')
-          .gte('date', `${monthYear}-01`)
-          .lte('date', `${monthYear}-31`);
-        if (tripData) trips = tripData;
+          .select('id, vehicle_id, contract_id, trip_date, used_km, day_status')
+          .gte('trip_date', monthStart)
+          .lte('trip_date', monthEnd);
+        if (tripErr) console.warn('Report: ledger query failed', tripErr.message);
+        if (tripData) trips = tripData.map((t: any) => ({ ...t, date: t.trip_date, km_run: Number(t.used_km || 0) }));
 
         const { data: cData } = await supabase
           .from('contracts')
@@ -630,8 +653,7 @@ export class AccountsService {
 
         const { data: sData } = await supabase
           .from('supplier_profiles')
-          .select('trade_name')
-          .eq('is_active', true);
+          .select('trade_name');
         if (sData) suppliers = sData;
       } catch (err) {
         console.warn('Could not query financial tables from DB:', err);
@@ -643,10 +665,11 @@ export class AccountsService {
     if (isSupabaseConfigured) {
       try {
         const { data: fuelRows } = await supabase
-          .from('fuel_entries')
-          .select('vehicle_id, total_amount')
-          .gte('fuel_date', `${monthYear}-01`)
-          .lte('fuel_date', `${monthYear}-31`);
+          .from('fuel_expenses')
+          .select('vehicle_id, total_amount, status')
+          .neq('status', 'rejected')
+          .gte('entry_date', monthStart)
+          .lte('entry_date', monthEnd);
         if (fuelRows) {
           for (const f of fuelRows) {
             fuelByVehicle[f.vehicle_id] = (fuelByVehicle[f.vehicle_id] || 0) + Number(f.total_amount);
@@ -658,15 +681,24 @@ export class AccountsService {
     }
 
     // 3. Build Vehicle Cost Inputs with strict incomplete data protection
+    // Invoices whose billing period falls in this month
+    const monthInvoices = invoices.filter(
+      (i) => i.status !== 'cancelled' && String(i.period_from || i.issue_date) <= monthEnd && String(i.period_to || i.issue_date) >= monthStart
+    );
+    // A contract invoice is shared across the vehicles that ran on it, in proportion to their KM that month
+    const revenueByVehicle: Record<string, number> = {};
+    for (const inv of monthInvoices) {
+      const cTrips = trips.filter((t) => t.contract_id === inv.contract_id && t.vehicle_id);
+      const totalKm = cTrips.reduce((a, t) => a + Number(t.km_run || 0), 0);
+      if (totalKm <= 0) continue;
+      for (const t of cTrips) {
+        revenueByVehicle[t.vehicle_id] = (revenueByVehicle[t.vehicle_id] || 0) + (Number(inv.total_amount || 0) * Number(t.km_run || 0)) / totalKm;
+      }
+    }
+
     const vehicleCostInputs: VehicleCostData[] = vehicles.map((v) => {
       const vTrips = trips.filter((t) => t.vehicle_id === v.id);
-      const vPlate = v.display_reg_no || v.reg_no;
-      const vInvoices = invoices.filter((i) => i.vehicle_plate === vPlate || i.vehicle_plate === v.reg_no);
-      
-      let vRevenue = vInvoices.reduce((acc, i) => acc + Number(i.total_amount || 0), 0);
-      if (vRevenue === 0 && vTrips.length > 0) {
-        vRevenue = vTrips.reduce((acc, t) => acc + Number(t.billing_amount || 0), 0);
-      }
+      const vRevenue = Math.round((revenueByVehicle[v.id] || 0) * 100) / 100;
 
       const fuelCost = fuelByVehicle[v.id] ?? null;
       const bataSum = vTrips.reduce((acc, t) => acc + (t.driver_bata ? Number(t.driver_bata) : 0), 0);
@@ -693,7 +725,7 @@ export class AccountsService {
 
     // 4. Contract Margins (dynamically from registered contracts)
     const contractMargins = contracts.map((c) => {
-      const cInvoices = invoices.filter((i) => i.contract_id === c.id);
+      const cInvoices = monthInvoices.filter((i) => i.contract_id === c.id);
       const cRevenue = cInvoices.reduce((acc, i) => acc + Number(i.total_amount || 0), 0);
       const cTrips = trips.filter((t) => t.contract_id === c.id);
       const cBata = cTrips.reduce((acc, t) => acc + (t.driver_bata ? Number(t.driver_bata) : 0), 0);

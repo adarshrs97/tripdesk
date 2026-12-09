@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ViewId } from '../../types';
 import { useSuppliers } from '../../context/SupplierContext';
+import { MastersService } from '../../services/mastersService';
+import { DispatchService } from '../../services/dispatchService';
+import { Users, User, FileText, Truck } from 'lucide-react';
 import {
   Search,
   BookOpen,
@@ -36,6 +39,45 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const { suppliers, setActiveSupplierId } = useSuppliers();
+  type RecordHit = { id: string; title: string; category: string; text: string; go: () => void; icon: React.ReactNode };
+  const [records, setRecords] = useState<RecordHit[]>([]);
+
+  // Records to search: customers, vehicles, drivers, vendors, quotes, bookings, enquiries
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    const go = (view: ViewId, hash?: string) => () => {
+      onNavigate(view);
+      if (hash) window.location.hash = hash;
+      onClose();
+    };
+    Promise.allSettled([
+      MastersService.getCustomers(),
+      MastersService.getVehicles(),
+      MastersService.getDrivers(),
+      MastersService.getVendors(),
+      DispatchService.getQuotes(),
+      DispatchService.getBookings(),
+      DispatchService.getEnquiries(),
+    ]).then(([cu, ve, dr, vn, qu, bk, en]) => {
+      if (!alive) return;
+      const val = <T,>(r: PromiseSettledResult<T[]>) => (r.status === 'fulfilled' ? r.value : []);
+      const list: RecordHit[] = [
+        ...val(cu).map((c) => ({ id: `cu-${c.id}`, title: c.name, category: 'Customer', text: [c.name, c.phone, c.email, c.gstin, c.contactPerson, c.city].join(' '), go: go('customers'), icon: <Users className="w-4 h-4 text-brand" /> })),
+        ...val(ve).map((v) => ({ id: `ve-${v.id}`, title: `${v.displayRegNo}${v.makeModel ? ` · ${v.makeModel}` : ''}`, category: 'Vehicle', text: [v.displayRegNo, v.regNo, v.makeModel, v.vehicleType].join(' '), go: go('fleet'), icon: <Car className="w-4 h-4 text-ink-soft" /> })),
+        ...val(dr).map((d) => ({ id: `dr-${d.id}`, title: `${d.name}${d.phone ? ` · ${d.phone}` : ''}`, category: 'Driver', text: [d.name, d.phone, d.licenseNo].join(' '), go: go('fleet'), icon: <User className="w-4 h-4 text-ink-soft" /> })),
+        ...val(vn).map((v) => ({ id: `vn-${v.id}`, title: v.name, category: 'Vendor', text: [v.name, v.contactPerson, v.phone, v.altPhone].join(' '), go: go('fleet'), icon: <Building2 className="w-4 h-4 text-ink-soft" /> })),
+        ...val(qu).map((q) => ({ id: `qu-${q.id}`, title: `${q.quoteNumber} · ${q.customerName}`, category: 'Quote', text: [q.quoteNumber, q.customerName, q.customerPhone, q.agentName, q.pickupLocation, q.dropLocation].join(' '), go: go('quotes', `quotes?quote=${q.id}`), icon: <FileText className="w-4 h-4 text-brand" /> })),
+        ...val(bk).map((b) => ({ id: `bk-${b.id}`, title: `${b.bookingNumber} · ${b.customerName}`, category: 'Booking', text: [b.bookingNumber, b.customerName, b.customerPhone, b.allocatedVehiclePlate, b.allocatedDriverName, b.destination].join(' '), go: go('bookings'), icon: <Truck className="w-4 h-4 text-brand" /> })),
+        ...val(en).map((e) => ({ id: `en-${e.id}`, title: `Enquiry · ${e.customerName} (${e.enquiryDate})`, category: 'Enquiry', text: [e.customerName, e.customerPhone, e.customerEmail, e.contactPerson, e.region, e.pickupLocation].join(' '), go: go('enquiries'), icon: <Search className="w-4 h-4 text-ink-soft" /> })),
+      ];
+      setRecords(list);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -134,10 +176,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   ];
 
   // Filter commands
-  const filtered = allCommands.filter(c =>
-    c.title.toLowerCase().includes(query.toLowerCase()) ||
-    c.category.toLowerCase().includes(query.toLowerCase())
-  );
+  const qLower = query.trim().toLowerCase();
+  const qDigits = qLower.replace(/[^0-9a-z]/g, '');
+  const recordHits: CommandItem[] =
+    qLower.length < 2
+      ? []
+      : records
+          .filter((r) => {
+            const t = r.text.toLowerCase();
+            return t.includes(qLower) || (qDigits.length >= 3 && t.replace(/[^0-9a-z]/g, '').includes(qDigits));
+          })
+          .slice(0, 12)
+          .map((r) => ({ id: r.id, title: r.title, category: r.category, icon: r.icon, action: r.go }));
+  const filtered = [
+    ...recordHits,
+    ...allCommands.filter(c =>
+      c.title.toLowerCase().includes(query.toLowerCase()) ||
+      c.category.toLowerCase().includes(query.toLowerCase())
+    ),
+  ];
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -173,7 +230,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               setSelectedIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Type a command or jump to screen (e.g. 'Bill VTL', 'Log trip')..."
+            placeholder="Search customers, vehicles, drivers, quotes, bookings… or type a command"
             className="w-full text-sm bg-transparent border-none text-ink placeholder:text-ink-faint focus:outline-none"
           />
           <kbd className="text-[10px] bg-paper border border-line px-1.5 py-0.5 rounded text-ink-faint font-mono font-semibold">
@@ -229,7 +286,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <span>↑↓ Navigate</span>
             <span>↵ Select</span>
           </div>
-          <span>Apple-Simple Command Palette</span>
+          <span>Ctrl+K · records and commands</span>
         </div>
       </div>
     </div>

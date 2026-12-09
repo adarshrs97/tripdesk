@@ -7,6 +7,15 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Accessibility: shades used for small text were 2.5–3.8:1 on white. These pass WCAG AA (4.5:1).
+        gray: { 400: "#6B7280", 500: "#4B5563", 600: "#374151" },
+        emerald: { 500: "#047857", 600: "#047857" },
+        green: { 500: "#15803D", 600: "#15803D" },
+        orange: { 500: "#C2410C", 600: "#C2410C" },
+        blue: { 500: "#1D4ED8", 600: "#1D4ED8" },
+        indigo: { 500: "#4338CA", 600: "#4338CA" },
+        sky: { 500: "#0369A1", 600: "#0369A1" },
+        teal: { 500: "#0F766E", 600: "#0F766E" },
         paper: "var(--paper, #EFF2F1)",
         card: "var(--card, #FFFFFF)",
         ink: {
@@ -27,10 +36,14 @@ export default {
           DEFAULT: "var(--amber, #B9762A)",
           tint: "var(--amber-tint, #F7EADA)",
           ink: "var(--amber-ink, #7A4E17)",
+          500: "#B45309",
+          600: "#B45309",
         },
         red: {
           DEFAULT: "var(--red, #B3261E)",
           tint: "var(--red-tint, #F7E1DF)",
+          500: "#B91C1C",
+          600: "#B91C1C",
         },
         sidebar: {
           bg: "var(--sidebar-bg, #0F1E1B)",

@@ -28,7 +28,8 @@ describe('Add-on Part 2: Invoice Template Gallery & Visual Builder Tests', () =>
       expect(tpl.status).toBe('published');
       expect(tpl.pageSetup.paperSize).toBe('A4');
       expect(tpl.lineTable.columns.length).toBeGreaterThan(0);
-      expect(tpl.footer.termsAndConditions.length).toBeGreaterThan(0);
+      // Format A / Format B reproduce the client's invoices, which carry no terms block.
+      if (!tpl.layout) expect(tpl.footer.termsAndConditions.length).toBeGreaterThan(0);
     });
   });
 
@@ -83,6 +84,8 @@ describe('Add-on Part 2: Invoice Template Gallery & Visual Builder Tests', () =>
         nightBataAmount: 400,
         outstationBataAmount: 600,
         tollPermitAmount: 1200,
+        airportTaxAmount: 0,
+        extraKmAmount: 0,
         subtotal: 68662.5,
         roundOff: -0.5,
         totalAmount: 68662,
@@ -100,13 +103,13 @@ describe('Add-on Part 2: Invoice Template Gallery & Visual Builder Tests', () =>
     };
 
     const rendered = renderInvoiceTemplate(format2VTLTemplate, vtlContext as any);
-    expect(rendered.title).toBe('INVOICE');
+    expect(rendered.title).toBe('INVOICE.');
     expect(rendered.totalAmount).toBe(68662);
     expect(rendered.amountInWords).toBe('Sixty Eight Thousand Six Hundred and Sixty Two Only');
-    // 5 active rows (Extra KM row omitted because extraKmAmount is 0):
-    expect(rendered.breakupRows.length).toBe(5);
-    expect(rendered.breakupRows[0].label).toContain('Fixed Charges for 3000 Kms');
-    expect(rendered.breakupRows[1].label).toContain('Extra Working Hours');
+    // Same seven rows, same order as the VTL invoice (zero rows included)
+    expect(rendered.breakupRows.map((b) => b.label)).toEqual([
+      'Extra Hours', 'Monthly fixed amount', 'Night bata', 'Airport tax', 'Toll & Permit', 'Extra KM', 'Outstation Bata',
+    ]);
   });
 
   it('4. JSON Export and Import: round-trip preserves all layout geometry and column schemas', () => {

@@ -6,6 +6,7 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertOctagon, RotateCcw, Home, Copy, Check } from 'lucide-react';
 import { Logger } from '../../services/logger';
+import { isChunkLoadError, reloadForNewVersion } from '../../lib/chunkReload';
 
 interface Props {
   children: ReactNode;
@@ -35,6 +36,8 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+    // A page from an older release failed to load: reload once to get the new version
+    if (isChunkLoadError(error) && reloadForNewVersion()) return;
     this.setState({ errorInfo });
     Logger.error('Unhandled React component exception caught by ErrorBoundary', error, {
       componentStack: errorInfo.componentStack,

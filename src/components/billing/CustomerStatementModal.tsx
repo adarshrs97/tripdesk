@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Printer } from 'lucide-react';
 import { CustomerStatementRow, ReceivablesAgeingBucket } from '../../types';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { MastersService } from '../../services/mastersService';
 
 interface CustomerStatementModalProps {
   customer: {
@@ -23,33 +25,70 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
     ageing: ReceivablesAgeingBucket;
   } | null>(null);
 
-  useEffect(() => {
-    // Generate statement rows from customer data
-    const rows: CustomerStatementRow[] = [
-      {
-        date: '2026-08-31',
-        type: 'invoice',
-        referenceNo: '108191',
-        description: 'Monthly Car Rental Charges - August 2026 (KL-01-CP-3284)',
-        debit: 68662.0,
-        credit: 0,
-        runningBalance: 68662.0,
-      },
-    ];
+  const [issuer, setIssuer] = useState<string>('');
+  const [address, setAddress] = useState<string>(customer.billingAddress || '');
+  const [period, setPeriod] = useState<string>('');
 
-    setStatementData({
-      openingBalance: 0,
-      rows,
-      closingBalance: 68662.0,
-      ageing: {
-        current: 68662.0,
-        days1to30: 0,
-        days31to60: 0,
-        days61to90: 0,
-        days90plus: 0,
-        totalOutstanding: 68662.0,
-      },
-    });
+  // Built from this customer's real invoices, payments and credit/debit notes (was a fixed VTL row)
+  useEffect(() => {
+    (async () => {
+      const master = await MastersService.getCustomerById(customer.id);
+      if (master) setAddress([master.billingAddress, [master.city, master.state].filter(Boolean).join(', '), master.pincode].filter(Boolean).join(', '));
+      if (!isSupabaseConfigured) return setStatementData({ openingBalance: 0, rows: [], closingBalance: 0, ageing: { current: 0, days1to30: 0, days31to60: 0, days61to90: 0, days90plus: 0, totalOutstanding: 0 } });
+      const { data: invs } = await supabase
+        .from('invoices')
+        .select('id, invoice_number, supplier_id, issue_date, due_date, period_from, period_to, total_amount, status')
+        .eq('customer_id', customer.id)
+        .neq('status', 'cancelled');
+      const ids = (invs || []).map((i: any) => i.id);
+      const [{ data: pays }, { data: notes }, { data: sups }] = await Promise.all([
+        ids.length ? supabase.from('payments').select('invoice_id, payment_date, amount_received, tds_deducted, mode, reference_no').in('invoice_id', ids) : Promise.resolve({ data: [] as any[] }),
+        ids.length ? supabase.from('credit_debit_notes').select('original_invoice_id, note_type, note_number, note_date, amount, reason, status').in('original_invoice_id', ids) : Promise.resolve({ data: [] as any[] }),
+        supabase.from('supplier_profiles').select('id, trade_name, address, city, state'),
+      ]);
+      const sup = (sups || []).find((x: any) => x.id === invs?.[0]?.supplier_id);
+      if (sup) setIssuer(`${sup.trade_name} • ${[sup.address, sup.city, sup.state].filter(Boolean).join(', ')}`);
+
+      type Ev = { date: string; type: CustomerStatementRow['type']; ref: string; desc: string; debit: number; credit: number };
+      const ev: Ev[] = [];
+      for (const i of invs || []) ev.push({ date: i.issue_date, type: 'invoice', ref: i.invoice_number, desc: `Invoice for ${i.period_from} to ${i.period_to}`, debit: Number(i.total_amount || 0), credit: 0 });
+      for (const p of pays || []) {
+        const inv = (invs || []).find((i: any) => i.id === p.invoice_id);
+        const tds = Number(p.tds_deducted || 0);
+        ev.push({ date: p.payment_date, type: 'payment', ref: p.reference_no || inv?.invoice_number || '', desc: `Payment received (${p.mode})${tds ? ` incl. TDS ₹${tds.toLocaleString('en-IN')}` : ''} against ${inv?.invoice_number || ''}`, debit: 0, credit: Number(p.amount_received || 0) + tds });
+      }
+      for (const n of (notes || []).filter((x: any) => x.status !== 'cancelled')) {
+        ev.push({ date: n.note_date, type: n.note_type === 'credit' ? 'credit_note' : 'debit_note', ref: n.note_number, desc: `${n.note_type === 'credit' ? 'Credit' : 'Debit'} note: ${n.reason}`, debit: n.note_type === 'debit' ? Number(n.amount) : 0, credit: n.note_type === 'credit' ? Number(n.amount) : 0 });
+      }
+      ev.sort((a, b) => a.date.localeCompare(b.date) || (a.type === 'invoice' ? -1 : 1));
+      let bal = 0;
+      const rows: CustomerStatementRow[] = ev.map((e) => {
+        bal = Math.round((bal + e.debit - e.credit) * 100) / 100;
+        return { date: e.date, type: e.type, referenceNo: e.ref, description: e.desc, debit: e.debit, credit: e.credit, runningBalance: bal };
+      });
+
+      // Ageing of each invoice's remaining balance by days past due
+      const today = Date.parse(new Date().toISOString().slice(0, 10));
+      const ageing: ReceivablesAgeingBucket = { current: 0, days1to30: 0, days31to60: 0, days61to90: 0, days90plus: 0, totalOutstanding: 0 };
+      for (const i of invs || []) {
+        const settled =
+          (pays || []).filter((p: any) => p.invoice_id === i.id).reduce((s: number, p: any) => s + Number(p.amount_received || 0) + Number(p.tds_deducted || 0), 0) +
+          (notes || []).filter((n: any) => n.original_invoice_id === i.id && n.note_type === 'credit' && n.status !== 'cancelled').reduce((s: number, n: any) => s + Number(n.amount), 0) -
+          (notes || []).filter((n: any) => n.original_invoice_id === i.id && n.note_type === 'debit' && n.status !== 'cancelled').reduce((s: number, n: any) => s + Number(n.amount), 0);
+        const out = Math.max(0, Number(i.total_amount || 0) - settled);
+        if (out <= 0) continue;
+        const days = Math.round((today - Date.parse(i.due_date)) / 86400000);
+        if (days <= 0) ageing.current += out;
+        else if (days <= 30) ageing.days1to30 += out;
+        else if (days <= 60) ageing.days31to60 += out;
+        else if (days <= 90) ageing.days61to90 += out;
+        else ageing.days90plus += out;
+        ageing.totalOutstanding += out;
+      }
+      const dates = (invs || []).flatMap((i: any) => [i.period_from, i.period_to]).filter(Boolean).sort();
+      setPeriod(dates.length ? `${dates[0].split('-').reverse().join('/')} to ${dates[dates.length - 1].split('-').reverse().join('/')}` : '—');
+      setStatementData({ openingBalance: 0, rows, closingBalance: bal, ageing });
+    })();
   }, [customer.id]);
 
   const handlePrint = () => {
@@ -68,7 +107,7 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
               </h2>
             </div>
             <p className="text-xs text-gray-500 mt-0.5">
-              M/S CITY TOURS & TRAVELS • Killipalam, Trivandrum, Kerala
+              {issuer}
             </p>
           </div>
 
@@ -95,7 +134,7 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
             <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">Billed To:</span>
             <div className="font-bold text-gray-900 text-sm">{customer.name}</div>
             <div className="text-gray-600 text-[11px] leading-relaxed">
-              {customer.billingAddress || 'CC No. 40/1072A, Palarivattom, Cochin, Kerala'}
+              {address}
             </div>
             {customer.gstin && (
               <div className="text-gray-500 text-[11px]">
@@ -107,7 +146,7 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
           <div className="text-right space-y-1 text-xs">
             <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">Statement Summary</span>
             <div>Date: <strong className="text-gray-900">{new Date().toISOString().split('T')[0]}</strong></div>
-            <div>Period: <strong className="text-gray-900">01/08/2026 to 31/08/2026</strong></div>
+            <div>Period: <strong className="text-gray-900">{period}</strong></div>
             <div className="pt-1 text-sm font-bold text-emerald-800">
               Net Outstanding: ₹{(statementData?.closingBalance || 0).toLocaleString('en-IN')}/-
             </div>
@@ -128,6 +167,11 @@ export const CustomerStatementModal: React.FC<CustomerStatementModalProps> = ({ 
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
+              {statementData && statementData.rows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-4 px-3 text-center text-gray-500">No invoices issued to this customer yet.</td>
+                </tr>
+              )}
               {statementData?.rows.map((r, idx) => (
                 <tr key={idx} className="hover:bg-gray-50/50">
                   <td className="py-2.5 px-3 whitespace-nowrap text-gray-600">{r.date}</td>

@@ -16,6 +16,8 @@ This handbook is designed as a companion guide for your hands-on demo. It explai
    - [Step 4: Customer Logbook Review & Digital Approval](#step-4-customer-logbook-review--digital-approval)
    - [Step 5: Month-End Close & Locked Invoicing](#step-5-month-end-close--locked-invoicing)
    - [Step 6: Accounts, Receivables & Profitability Reports](#step-6-accounts-receivables--profitability-reports)
+   - [One-off Trips: Quote → Booking → Driver → Invoice](#one-off-trips-quote--booking--driver--invoice)
+   - [Quick Invoices & One-time Customers](#quick-invoices--one-time-customers)
 4. [Role-by-Role Quick Guides](#4-role-by-role-quick-guides)
    - [👨‍💼 Operations Staff Guide](#operations-staff-guide)
    - [🚗 Driver Mobile PWA Guide (English & Malayalam)](#driver-mobile-pwa-guide)
@@ -29,6 +31,7 @@ This handbook is designed as a companion guide for your hands-on demo. It explai
    - [Internal Caution Notes vs Customer Documents](#internal-caution-notes)
 6. [Frequently Asked Questions (FAQs)](#6-frequently-asked-questions-faqs)
 7. [Quick Reference & Keyboard Shortcuts](#7-quick-reference--keyboard-shortcuts)
+8. [In-app Help, Guide Mode & Tour](#8-in-app-help-guide-mode--tour)
 
 ---
 
@@ -75,7 +78,9 @@ Before logging trips, the system holds your operational foundation:
    - Switch active letterheads anytime from the top-right header dropdown.
 2. **Vehicles & Drivers**:
    - Vehicles store fuel types, expected mileage (min/max efficiency), and permit/fitness expiry dates.
-   - Drivers store license numbers, daily bata rates, and phone numbers.
+   - Drivers store licence and ID checks, police clearance, pay (monthly salary or day rate) and **the vehicle they drive**. Only drivers marked **Active** can be allocated to trips.
+   - The vehicle decides what the driver app shows: a driver with no vehicle sees "call the office" and cannot log duties.
+   - To give a driver the phone app, an administrator creates their sign-in in **Settings → Users** and links it to the driver record.
 3. **Customer Contracts & Versioned Terms**:
    - Each customer has one or more contracts.
    - Contracts specify the **Billing Model**:
@@ -94,10 +99,12 @@ Trips enter the ledger in three convenient ways:
    - Click the green **"+ Log Trip"** button in the header or double-click any cell in the ledger calendar grid.
    - Enter Vehicle, Driver, Opening KM, Closing KM, Start Time, and End Time.
    - The engine automatically calculates run km, elapsed duty hours, and flags any KM gaps.
+   - Open **Ledger review** to acknowledge warnings that are correct. Acknowledgements are stored centrally: month close and every other office user see the same list.
 2. **Mobile Logging by Drivers**:
-   - Drivers open the app on their smartphone (`#driver`).
-   - Touch-friendly large buttons allow opening duty in the morning (opening KM + odometer photo) and closing duty at night.
-   - Features a one-tap language toggle between **English** and **മലയാളം** (Malayalam).
+   - Drivers sign in on their phone and see **only the driver app**, whatever link they open.
+   - The app shows their vehicle and the contract that vehicle is on (from the ledger). They enter the start km and press START, then the close km, bata, toll and parking and press FINISH. The day becomes that vehicle's ledger row.
+   - A started duty survives closing the app; a duty past midnight stays on the day it started.
+   - One-tap language toggle between **English** and **മലയാളം** (Malayalam), and a Help button with the driver guide in both languages.
 3. **Monthly Client Excel Importer**:
    - If a client gives you an Excel sheet at month-end, click **"Import Excel"**.
    - Map their columns once using the **Saved Customer Profile** (e.g., "VTL Monthly Format").
@@ -108,7 +115,7 @@ Trips enter the ledger in three convenient ways:
 ### Step 3: Fuel Logging & Expense Tracking
 *Located under: **Driver Expenses & Fuel** (`#expenses`)*
 
-1. Drivers or staff log fuel fills: Date, Vehicle, Litres, Fuel Rate, Total Cost, and Odometer reading.
+1. Drivers (from the driver app, with a photo of the receipt) or staff log fuel fills: Date, Vehicle, Litres, Fuel Rate, Total Cost, and Odometer reading.
 2. **Outlier Detection**: If a vehicle's expected mileage is 10–14 km/L and the logged fuel calculation shows 6 km/L or 28 km/L, the system flags an **Efficiency Warning** for management review.
 3. **Full-Tank Method**: Ensures mileage is calculated accurately between full-tank fill-ups.
 
@@ -139,7 +146,8 @@ Trips enter the ledger in three convenient ways:
    - Automatically computes base package + pro-rata days + extra km charges + extra hour charges + driver bata.
    - Correctly handles time mathematics (e.g., 9h 45m = 9.75 billable hours, with optional legacy spreadsheet decimal toggle).
 5. **Issue & Lock**:
-   - Generates the next sequential, gap-free invoice number (e.g., `TEST-CTT-0001` or `CTT/26-27/0089`).
+   - Generates the next sequential, gap-free invoice number for the billing entity.
+   - Month close refuses a second invoice for the same contract and month, a month with no contract terms in force, and a month with nothing logged; the red box on step 1 says why.
    - The invoice and all 31 underlying trips are **locked permanently**.
    - Download the **Official PDF Invoice** and the matching **Daily Logbook Annexure** in one click.
 
@@ -161,6 +169,29 @@ Trips enter the ledger in three convenient ways:
 
 ---
 
+### One-off Trips: Quote → Booking → Driver → Invoice
+*Located under: **Customers → Enquiries / Quotes / Bookings***
+
+1. **Enquiry → Quote**: log the request, price it in the Quote Builder and send it.
+2. **Quote → Booking**: mark the quote accepted and convert it to a booking.
+3. **Assign**: in **Bookings** press **Assign vehicle**, choose the vehicle and an Active driver. Optionally issue a duty slip.
+4. **Driver**: the trip appears in the driver's app under **My bookings** (next 3 days). At pickup they press **Start this trip** (odometer), at drop **Finish this trip** (closing km, toll, parking, note). The booking shows running → completed with the km and hours.
+5. **Invoice**: press **Issue invoice** on the booking. Quick Invoice opens filled in with the customer (as a one-time customer), the quote lines, the trip readings and toll/parking. Check it, add any extra km, and issue. The booking then shows the invoice number and cannot be billed twice.
+6. **Advance**: record any advance as a payment against the invoice in Receivables.
+
+Booking trips are recorded on the booking's duty slip, not in the monthly contract ledger.
+
+---
+
+### Quick Invoices & One-time Customers
+*Located under: **+ New Quick Invoice** (sidebar)*
+
+- For any one-off job with no contract. Choose **One-time customer** (default), **Existing customer**, or **New + save to list**.
+- A one-time customer's name, phone, address, GSTIN and PAN are kept on that invoice only; nothing is added to the customer list, contracts or the ledger.
+- After issuing, the form offers **Download PDF**, **Open in Receivables** and **Create another**. Payments and credit notes work for one-time customers too.
+
+---
+
 ## 4. Role-by-Role Quick Guides
 
 ### 👨‍💼 Operations Staff Guide
@@ -177,15 +208,15 @@ Trips enter the ledger in three convenient ways:
 ---
 
 ### 🚗 Driver Mobile PWA Guide (English & Malayalam)
-- **Starting Trip / രാവിലെ ഡ്യൂട്ടി ആരംഭിക്കുമ്പോൾ**:
-  1. Open the app link on your phone.
-  2. Tap **"Start Duty / ഡ്യൂട്ടി ആരംഭിക്കുക"**.
-  3. Enter current odometer reading (KM) and optional photo.
-- **Ending Trip / വൈകുന്നേരം ഡ്യൂട്ടി അവസാനിപ്പിക്കുമ്പോൾ**:
-  1. Tap **"Close Duty / ഡ്യൂട്ടി അവസാനിപ്പിക്കുക"**.
-  2. Enter closing odometer reading and duty end time.
-- **No Mobile Signal? (ഓഫ്‌ലൈൻ മോഡ്)**:
-  - Don't worry! Enter the KM as usual. The app saves it in your phone's memory (**Offline Queue**) and automatically uploads it to the office as soon as network signal returns.
+- **Signing in**: use the email the office gave you. You only ever see the driver app. If it says your sign-in is not linked, call the office.
+- **Contract duty / രാവിലെ ഡ്യൂട്ടി**:
+  1. Check the vehicle and customer at the top.
+  2. Enter the starting odometer (filled in from your last duty) and tap **START / ആരംഭിക്കുക**.
+  3. At the end, enter the closing odometer, tick night or outstation bata, add toll/parking and tap **FINISH / അവസാനിപ്പിക്കുക**.
+- **Bookings / ബുക്കിംഗുകൾ**: under **My bookings**, tap **Start this trip** at pickup and **Finish this trip** at drop (closing km, toll, parking). Tap the phone number to call the customer.
+- **Fuel / ഇന്ധനം**: tap **Log fuel**, enter odometer, litres and rate, and take a photo of the receipt.
+- **No Mobile Signal? (ഓഫ്‌ലൈൻ മോഡ്)**: contract duties can still be finished; they wait on the phone (orange bar) and send by themselves when the network returns. Booking trips need network to start and finish.
+- **Help / സഹായം**: the Help button opens the full driver guide in English or Malayalam.
 
 ---
 
@@ -207,6 +238,19 @@ Trips enter the ledger in three convenient ways:
 ---
 
 ## 5. Special Features Explained Simply
+
+### New in v1.6.0 (December 2026)
+- **Accounts:** every sign-in needs a user record in Settings → Users. A sign-in without one now sees “Your account is not set up yet” instead of an empty app that refuses every save.
+- **After an update:** an open tab that cannot load a page from the old version reloads itself once to pick up the new version.
+- **Vendors:** alternate contact and phone, address, profit %, and a “No km limit” tick.
+- **Vehicles:** fuel “CNG + Petrol”; features / sub-category (AC / Non-AC, push-back seats, fixed glass, music system…); duplicate registration numbers are refused.
+- **KM gap warning (default 15 km):** the ledger flags a day whose opening km is more than this far from the previous day’s closing km (a missed run, wrong reading or private use). Change it per vehicle in Fleet.
+- **Quotes:** “Group” customer type; agent contact person, position, phone and email kept for the office only (never printed on the quote); **Daily minimum ₹** for tour packages and vehicle quotes; **Tour guide & other items** (guide, tickets, boat ride…).
+- **Enquiries:** contact person, email and region / location.
+- **Duplicates:** adding a customer, driver or vendor that matches an existing one (name, phone, GSTIN, email or licence) asks before saving a second record.
+- **Search:** search boxes on Fleet (vehicles, drivers, vendors) and Customers; Ctrl+K now finds customers, vehicles, drivers, vendors, quotes, bookings and enquiries.
+- **Driver pay %:** pay a driver a share of each trip (e.g. 20–25%) with a minimum per trip. The booking list shows the driver’s pay; Staff → Salary & settlement adds up the month.
+- **Temporary drivers:** save before the documents are cleared; an administrator can “Approve anyway…” with a written reason that stays on the driver’s record.
 
 ### Template-Driven Billing
 In many software packages, invoice formats are hardcoded into the software. In Starciti Fleet Desk:
@@ -245,13 +289,16 @@ Every corporate customer maintains their logbook differently: one puts Date in C
 > In the top-right header, click the **Billing Entity dropdown**. Selecting an entity instantly filters your invoices, series numbers, letterhead logo, and bank account details.
 
 #### Q2: Can a driver see billing amounts or invoice profits?
-> **No.** Driver logins are restricted by Row Level Security (RLS). Drivers can only view their own vehicle assignments and log KM/hours/fuel. Financial rates, customer contracts, and invoice amounts are completely invisible to drivers.
+> **No.** A driver's sign-in opens only the driver app. They see their own vehicle, duties and allocated bookings (without amounts) and can log fuel. Rates, customer billing details, contracts and invoices are not visible to drivers.
 
-#### Q3: Why is my invoice series showing "TEST-SC-0001" instead of my real invoice number?
-> The system starts safely in **Pilot Mode** with a TEST series so you can test importing, logging, and PDF printing without wasting legal tax invoice numbers. Once you are ready, go to **Settings → Go-live checklist** to enter your starting invoice numbers (e.g., `SC/26-27/0150`).
+#### Q3: How do I bill a customer who is not on the customer list?
+> Use **+ New Quick Invoice** and keep **One-time customer** selected, or press **Issue invoice** on their booking. The customer's details stay on that invoice only.
+
+#### Q3a: I acknowledged a gap in the ledger but month close still complains.
+> Acknowledgements are now shared: acknowledging on either page clears it on both, for everyone. Gaps acknowledged before version 1.4.1 were kept only in one browser and need acknowledging once more.
 
 #### Q4: What happens if an extra hour is recorded as "9 hours 45 minutes"?
-> The billing engine converts 9h 45m to **9.75 decimal hours** for accurate pro-rata calculation. If you need to match historical paper invoices that treated 9h45m as `9.45`, you can toggle on the *"Bill extra hours the old spreadsheet way"* flag in the contract terms.
+> The billing engine converts 9h 45m to **9.75 decimal hours** for accurate pro-rata calculation. To match historical paper invoices that treated 9h45m as `9.45`, tick *"Match old spreadsheet (9:45 as 9.45 h)"* on the month close review step.
 
 #### Q5: Can I access the demo on my mobile phone while the server runs on a PC?
 > **Yes.** You can open the live public HTTPS link on any smartphone or tablet. The UI automatically adapts to touch screens, and the Driver PWA is optimized for one-hand operation.
@@ -280,3 +327,14 @@ Every corporate customer maintains their logbook differently: one puts Date in C
 
 ### Need Assistance During Demo?
 Open the **Command Palette (`Ctrl+K`)** and type the name of any customer, vehicle, or action to jump directly to it!
+
+---
+
+## 8. In-app Help, Guide Mode & Tour
+
+- **ⓘ icons** next to fields explain them on hover or keyboard focus.
+- The **?** button in the header opens the help panel: this page's guide, how it fits in the whole flow, a searchable glossary, and **About & download**.
+- **Guide mode** (switch in the help panel) shows a short guide at the top of every page and highlights the ⓘ icons.
+- **Take the tour** highlights the menu, header and the current page's key areas one at a time.
+- The full **Help & About** document (flow, record relations, rules, roles, every page, the driver guide and the glossary) can be downloaded from the panel as PDF, web page or text. A copy is in `docs/StarCiti_Help_and_About.md`.
+- Drivers have their own Help button inside the driver app (English and Malayalam).

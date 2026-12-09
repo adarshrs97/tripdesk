@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Customer, MastersService } from '../../services/mastersService';
+import { Customer, MastersService, findCustomerDuplicates } from '../../services/mastersService';
 import { useSuppliers } from '../../context/SupplierContext';
 import { X, Building, Check, AlertCircle } from 'lucide-react';
 
@@ -47,6 +47,14 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
     setIsSubmitting(true);
     setError(null);
     try {
+      const dups = findCustomerDuplicates(await MastersService.getCustomers(), { name, phone, gstin, email });
+      if (dups.length > 0) {
+        const list = dups.slice(0, 3).map((d) => `${d.customer.name} (same ${d.matchedOn})`).join(', ');
+        if (!window.confirm(`This looks like an existing customer: ${list}. Add a new customer anyway?`)) {
+          setIsSubmitting(false);
+          return;
+        }
+      }
       const created = await MastersService.createCustomer({
         name: name.trim(),
         customerType,
@@ -138,6 +146,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
                 <option value="long_term">Long-Term Contract</option>
                 <option value="agent">Travel Agent</option>
                 <option value="individual">Individual / Regular</option>
+                <option value="group">Group</option>
               </select>
             </div>
 

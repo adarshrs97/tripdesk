@@ -1,4 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { vi } from 'vitest';
+
+// These tests exercise the in-app (offline) master-data path; saving through the browser client
+// needs a signed-in user, which a test run does not have.
+vi.mock('../lib/supabase', async (orig) => ({ ...(await orig<any>()), isSupabaseConfigured: false }));
 import { Client } from 'pg';
 import { TaxService } from '../services/taxService';
 import { ServerInvoiceService } from '../services/serverInvoiceService';
@@ -265,7 +270,7 @@ describe('Add-on: Customizable Taxes, Saved Item Catalogue & Invoicing for Anyon
           },
           annexure: { attachLedger: false },
         } as any,
-        { outputPath: 'public/invoices/adhoc_dr_anand.pdf' }
+        { outputPath: 'out/invoices/adhoc_dr_anand.pdf' }
       );
 
       expect(pdfRes.pdfBuffer).toBeDefined();

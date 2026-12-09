@@ -10,11 +10,11 @@ import {
   Phone,
   Filter,
 } from 'lucide-react';
-import { CustomerEnquiry, CustomerType, VehicleCategory } from '../../engine/dispatch/types';
+import { CustomerEnquiry, CustomerType, VehicleCategory, SalesSource, CUSTOMER_TYPE_LABELS, SALES_SOURCE_LABELS } from '../../engine/dispatch/types';
 import { DispatchService } from '../../services/dispatchService';
 
 interface EnquiriesViewProps {
-  onNavigateToQuote?: (enquiryId?: string) => void;
+  onNavigateToQuote?: (target?: { enquiryId?: string; quoteId?: string }) => void;
 }
 
 export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote }) => {
@@ -26,13 +26,18 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
-  const [customerType, setCustomerType] = useState<CustomerType>('corporate');
-  const [pickupLocation, setPickupLocation] = useState('Technopark, Trivandrum');
+  const [customerType, setCustomerType] = useState<CustomerType>('individual');
+  const [salesSource, setSalesSource] = useState<SalesSource>('direct');
+  const [agentName, setAgentName] = useState('');
+  const [contactPerson, setContactPerson] = useState('');
+  const [region, setRegion] = useState('');
+  const [requirement, setRequirement] = useState('Vehicle');
+  const [pickupLocation, setPickupLocation] = useState('');
   const [dropLocation, setDropLocation] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
   const [vehicleCategory, setVehicleCategory] = useState<VehicleCategory>('sedan');
-  const [estimatedKm, setEstimatedKm] = useState('150');
+  const [estimatedKm, setEstimatedKm] = useState('');
   const [estimatedDays, setEstimatedDays] = useState('1');
   const [notes, setNotes] = useState('');
 
@@ -47,7 +52,7 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
 
   const handleCreateEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName || !customerPhone || !dropLocation) return;
+    if (!customerName || !customerPhone) return;
 
     await DispatchService.createEnquiry({
       enquiryDate: new Date().toISOString().slice(0, 10),
@@ -55,14 +60,19 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
       customerPhone,
       customerEmail: customerEmail || undefined,
       customerType,
+      salesSource,
+      agentName: salesSource === 'agent' || customerType === 'agent' ? agentName || undefined : undefined,
+      contactPerson: contactPerson.trim() || undefined,
+      region: region.trim() || undefined,
+      requirement,
       pickupLocation,
       dropLocation,
       startDate,
       endDate,
       vehicleCategory,
-      estimatedKm: parseFloat(estimatedKm) || 100,
+      estimatedKm: parseFloat(estimatedKm) || 0,
       estimatedDays: parseInt(estimatedDays, 10) || 1,
-      estimatedHours: (parseInt(estimatedDays, 10) || 1) * 10,
+      estimatedHours: 0,
       status: 'new',
       notes: notes || undefined,
     });
@@ -72,6 +82,8 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
     setCustomerName('');
     setCustomerPhone('');
     setCustomerEmail('');
+    setContactPerson('');
+    setRegion('');
     setDropLocation('');
     setNotes('');
     await loadData();
@@ -181,6 +193,9 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
                       <Phone className="w-3 h-3 text-ink-faint" />
                       {enq.customerPhone}
+                      {enq.contactPerson && <span className="block text-[11px] text-ink-faint">Contact: {enq.contactPerson}</span>}
+                      {enq.customerEmail && <span className="block text-[11px] text-ink-faint">{enq.customerEmail}</span>}
+                      {enq.region && <span className="block text-[11px] text-ink-faint">Region: {enq.region}</span>}
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -220,14 +235,14 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                   <td className="px-4 py-3 whitespace-nowrap text-right">
                     {enq.status === 'new' ? (
                       <button
-                        onClick={() => onNavigateToQuote && onNavigateToQuote(enq.id)}
+                        onClick={() => onNavigateToQuote && onNavigateToQuote({ enquiryId: enq.id })}
                         className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded bg-brand text-white hover:bg-brand-dark transition-colors shadow-xs"
                       >
                         Create Quote <ArrowRight className="w-3 h-3" />
                       </button>
                     ) : enq.status === 'quoted' ? (
                       <button
-                        onClick={() => onNavigateToQuote && onNavigateToQuote(enq.quoteId)}
+                        onClick={() => onNavigateToQuote && onNavigateToQuote({ quoteId: enq.quoteId })}
                         className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded bg-paper border border-line text-ink hover:border-brand transition-colors"
                       >
                         View Quote
@@ -286,11 +301,53 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     onChange={(e) => setCustomerType(e.target.value as CustomerType)}
                     className="w-full px-3 py-2 border border-line rounded-lg focus:border-brand focus:outline-none"
                   >
-                    <option value="corporate">Corporate Client</option>
-                    <option value="individual">Individual / Tourist</option>
-                    <option value="agent">Travel Agent</option>
-                    <option value="school">School / College</option>
-                    <option value="long_term">Long-Term Contract</option>
+                    {(Object.keys(CUSTOMER_TYPE_LABELS) as CustomerType[]).map((t) => (
+                      <option key={t} value={t}>
+                        {CUSTOMER_TYPE_LABELS[t]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-ink mb-1">Contact person</label>
+                  <input value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} placeholder="Who to talk to" className="w-full px-3 py-2 border border-line rounded-lg" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-ink mb-1">Email</label>
+                  <input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-ink mb-1">Region / location</label>
+                  <input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="e.g. Munnar" className="w-full px-3 py-2 border border-line rounded-lg" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-ink mb-1">Who brought the lead</label>
+                  <select value={salesSource} onChange={(e) => setSalesSource(e.target.value as SalesSource)} className="w-full px-3 py-2 border border-line rounded-lg">
+                    {(Object.keys(SALES_SOURCE_LABELS) as SalesSource[]).map((s) => (
+                      <option key={s} value={s}>
+                        {SALES_SOURCE_LABELS[s]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {(salesSource === 'agent' || customerType === 'agent') && (
+                  <div>
+                    <label className="block font-semibold text-ink mb-1">Agent / tour operator</label>
+                    <input value={agentName} onChange={(e) => setAgentName(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
+                  </div>
+                )}
+                <div>
+                  <label className="block font-semibold text-ink mb-1">Asking for</label>
+                  <select value={requirement} onChange={(e) => setRequirement(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg">
+                    {['Vehicle', 'Vehicle with driver', 'Call driver', 'Trip / package', 'Hotel', 'Activity', 'Guide', 'Long-term vehicle contract', 'Hotel contract', 'Other special requirement'].map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -300,7 +357,6 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                   <label className="block font-semibold text-ink mb-1">Pickup Location</label>
                   <input
                     type="text"
-                    required
                     value={pickupLocation}
                     onChange={(e) => setPickupLocation(e.target.value)}
                     className="w-full px-3 py-2 border border-line rounded-lg focus:border-brand focus:outline-none"
@@ -310,7 +366,6 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                   <label className="block font-semibold text-ink mb-1">Drop / Destination</label>
                   <input
                     type="text"
-                    required
                     value={dropLocation}
                     onChange={(e) => setDropLocation(e.target.value)}
                     placeholder="e.g. Kanyakumari / Kochi / Airport"

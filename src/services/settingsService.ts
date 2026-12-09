@@ -39,7 +39,56 @@ export const DEFAULT_OFFICE_VOCABULARY: VocabularyItem[] = [
   { key: 'toll_parking', english: 'Toll & Parking', malayalam: 'ടോൾ / പാർക്കിംഗ്' },
 ];
 
+export interface OperationalRules {
+  kmGapThreshold: number;
+  maxDailyHours: number;
+  roundingMode: 'down' | 'nearest' | 'none';
+  nightBataStartBefore: string; // HH:MM
+  nightBataCloseAfter: string; // HH:MM
+  approvalGateMode: 'advisory' | 'mandatory';
+  routeTags: string[];
+}
+
+export const DEFAULT_OPERATIONAL_RULES: OperationalRules = {
+  kmGapThreshold: 15,
+  maxDailyHours: 16,
+  roundingMode: 'down',
+  nightBataStartBefore: '06:00',
+  nightBataCloseAfter: '22:00',
+  approvalGateMode: 'advisory',
+  routeTags: ['AVP', 'VB', 'CE', 'PH', 'VP', 'Kachani', 'Kattakada KSEB', 'Kanyakumari', 'Airport', 'Guest House', 'Kollam'],
+};
+
 export class SettingsService {
+  // ---- Operational rules & route tags (Settings > Rules & Thresholds / Tags) ----
+  static rulesCache: OperationalRules = { ...DEFAULT_OPERATIONAL_RULES };
+
+  static async getOperationalRules(): Promise<OperationalRules> {
+    if (isSupabaseConfigured) {
+      try {
+        const { data } = await supabase.from('settings').select('value').eq('key', 'system.operational_rules').maybeSingle();
+        if (data?.value && typeof data.value === 'object') this.rulesCache = { ...DEFAULT_OPERATIONAL_RULES, ...data.value };
+      } catch {
+        /* keep cache */
+      }
+    }
+    return this.rulesCache;
+  }
+
+  static async saveOperationalRules(rules: OperationalRules): Promise<void> {
+    this.rulesCache = rules;
+    if (isSupabaseConfigured) {
+      const { error } = await supabase.from('settings').upsert({
+        key: 'system.operational_rules',
+        scope: 'operations',
+        value: rules,
+        description: 'Ledger checks, night bata window, rounding and customer sign-off gate',
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new Error(error.message);
+    }
+  }
+
   private static cachedVocabulary: VocabularyItem[] = [...DEFAULT_OFFICE_VOCABULARY];
   private static cachedTariffs: QuoteTariffsMap = {};
   private static cachedSetupState: SetupState = {

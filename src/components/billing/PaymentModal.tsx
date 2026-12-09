@@ -102,7 +102,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, onClose, on
 
       await PaymentService.recordPayment({
         invoiceId: invoice.id,
-        customerId: invoice.customerId,
+        customerId: invoice.customerId?.startsWith('oneoff:') ? (null as any) : invoice.customerId, // one-time customers have no record
         paymentDate,
         amountReceived: Number(amountReceived),
         tdsDeducted: applyTds ? Number(tdsDeducted) : 0,

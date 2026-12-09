@@ -7,12 +7,9 @@ import {
   validateFormula,
   evaluateFormula,
   InvoiceColumnDefinition,
-  calculateFormat1Invoice,
-  calculateMonthlyFixedInvoice,
-  parseHHMM,
-  DayLedgerEntry,
 } from '../../engine';
 import { InvoicePreview } from './InvoicePreview';
+import { InvoiceService } from '../../services/invoiceService';
 import {
   Sliders,
   Eye,
@@ -92,6 +89,8 @@ export const TemplateBuilder: React.FC = () => {
       name: `${activeTemplate.name} (Copy)`,
       version: 1,
       status: 'draft',
+      // A copy is free-form, so its columns can be edited (the fixed Format A/B print layout is not copied)
+      layout: undefined,
     };
     setTemplates((prev) => [...prev, cloned]);
     setActiveTemplateId(cloned.id);
@@ -174,116 +173,14 @@ export const TemplateBuilder: React.FC = () => {
 
   // Sample data and render context for real-time live preview
   const renderedInvoice = useMemo(() => {
-    if (activeTemplate.pricingModelId === 'per_trip_package') {
-      const schoolLines: DayLedgerEntry[] = [
-        { date: '01/08/2026', dayStatus: 'RUN', usedKm: 82, durationMinutes: 600, vehicleType: 'Sedan' },
-        { date: '03/08/2026', dayStatus: 'RUN', usedKm: 80, durationMinutes: parseHHMM('12.15'), vehicleType: 'Sedan', vehicleSlot: 'Vehicle 1' },
-        { date: '03/08/2026', dayStatus: 'RUN', usedKm: 84, durationMinutes: 660, vehicleType: 'Sedan', vehicleSlot: 'Vehicle 2' },
-        { date: '04/08/2026', dayStatus: 'RUN', usedKm: 80, durationMinutes: parseHHMM('11.45'), vehicleType: 'Sedan', vehicleSlot: 'Vehicle 1' },
-        { date: '04/08/2026', dayStatus: 'RUN', usedKm: 90, durationMinutes: parseHHMM('10.15'), vehicleType: 'Sedan', vehicleSlot: 'Vehicle 2' },
-        { date: '05/08/2026', dayStatus: 'RUN', usedKm: 80, durationMinutes: parseHHMM('10.30'), vehicleType: 'Sedan', vehicleSlot: 'Vehicle 1' },
-        { date: '05/08/2026', dayStatus: 'RUN', usedKm: 80, durationMinutes: 600, vehicleType: 'Sedan', vehicleSlot: 'Vehicle 2' },
-        { date: '05/08/2026', dayStatus: 'RUN', usedKm: 80, durationMinutes: parseHHMM('12.30'), vehicleType: 'Sedan', vehicleSlot: 'Vehicle 1' },
-      ];
-      const calculation = calculateFormat1Invoice(schoolLines, {
-        baseAmount: 2415,
-        includedHours: 10,
-        includedKm: 80,
-        extraHourRate: 200,
-        extraKmRate: 15,
-        roundingMode: 'down',
-      });
-
-      return renderInvoiceTemplate(activeTemplate, {
-        invoice: {
-          number: 'SC/2026/08/01',
-          date: '31/08/2026',
-          periodText: '01/08/2026 to 05/08/2026',
-        },
-        supplier: {
-          legalName: 'StarCiti Group',
-          tradeName: '24x7 Luxury Taxi & Tours',
-          address: 'Killipalam, Trivandrum 695002',
-          phone: '+91 94470 12345',
-          email: 'accounts@starcitigroup.com',
-          pan: 'ABCDE1234F',
-          gstin: '32ABCDE1234F1Z5',
-          bankName: 'State Bank of India',
-          bankAccountNo: '34567890123',
-          bankIfsc: 'SBIN0001234',
-          bankBranch: 'Trivandrum Main',
-        },
-        customer: {
-          name: 'The Oxford School',
-          billingAddress: 'Manacaud, Trivandrum 695009',
-          gstin: '32AAAAA0000A1Z5',
-        },
-        contract: {
-          name: 'School Transport Service',
-          sacCode: '996601',
-        },
-        outputs: calculation,
-        rows: calculation.rows,
-      });
-    } else {
-      // Monthly fixed contract (VTL)
-      const augEntries: DayLedgerEntry[] = [
-        { date: '2026-08-01', dayStatus: 'RUN', usedKm: 48, durationMinutes: 780, nightBata: true },
-        { date: '2026-08-03', dayStatus: 'RUN', usedKm: 118, durationMinutes: parseHHMM('13.15') },
-        { date: '2026-08-05', dayStatus: 'RUN', usedKm: 215, durationMinutes: 780, outstationBata: true, permit: 600 },
-        { date: '2026-08-16', dayStatus: 'RUN', usedKm: 197, durationMinutes: parseHHMM('12.30'), outstationBata: true, permit: 600 },
-        { date: '2026-08-19', dayStatus: 'RUN', usedKm: 190, durationMinutes: 780, outstationBata: true },
-        { date: '2026-08-22', dayStatus: 'RUN', usedKm: 141, durationMinutes: parseHHMM('15.30'), nightBata: true },
-        { date: '2026-08-31', dayStatus: 'RUN', usedKm: 107, durationMinutes: parseHHMM('13.30') },
-      ];
-      const calculation = calculateMonthlyFixedInvoice('2026-08-01', '2026-08-31', augEntries, {
-        fixedAmount: 65000,
-        includedKm: 3000,
-        includedHoursPerDay: 12,
-        extraKmRate: 18,
-        extraHourRate: 150,
-        nightBataRate: 200,
-        outstationBataRate: 200,
-        contractWorkingDays: 30,
-        roundingMode: 'down',
-      });
-
-      return renderInvoiceTemplate(activeTemplate, {
-        invoice: {
-          number: 'CT&T/2026-2027/08/01',
-          date: '31/08/2026',
-          periodText: '01/08/2026 to 31/08/2026',
-        },
-        supplier: {
-          legalName: 'M/S CITY TOURS & TRAVELS',
-          address: 'T.C. 38/2030, Killipalam, Karamana P.O., Trivandrum 695002',
-          phone: '+91 94470 54321',
-          pan: 'ABCDE1234F',
-          bankName: 'Indian Bank',
-          bankAccountNo: '6523910381',
-          bankIfsc: 'IDIB000K037',
-          bankBranch: 'Killipalam Branch',
-        },
-        customer: {
-          name: 'M/S Vindhya Telelinks Ltd',
-          billingAddress: 'Nemom / Trivandrum Office, Kerala',
-        },
-        contract: {
-          name: 'VTL Dedicated Staff Car',
-          agreementNo: 'VTL/OFC/AGMT/2024-25/001 DT. 01/09/2024',
-          vehiclePlate: 'KL01 CP 3284',
-          driverName: 'Sujith Kumar S',
-          sacCode: '996601',
-        },
-        outputs: calculation,
-        rows: [
-          {
-            description: 'Hiring charges for 7-seat AC Car KL01 CP 3284 with Driver for the month of August 2026',
-            amount: calculation.fixedAmount,
-          },
-        ],
-      });
-    }
+    // Live preview uses the real reference contracts (VTL Aug 2026 / Global Public School Aug 2026)
+    // through the same code path as month close, so no demo letterheads or rates are invented here.
+    const contractId =
+      activeTemplate.pricingModelId === 'per_trip_package'
+        ? 'b0000000-0000-0000-0000-000000000002'
+        : 'b0000000-0000-0000-0000-000000000001';
+    const { context } = InvoiceService.getReviewDetails(contractId, '2026-08', { invoiceNumber: 'PREVIEW' });
+    return renderInvoiceTemplate(activeTemplate, context);
   }, [activeTemplate]);
 
   // Execute formula test
@@ -337,6 +234,7 @@ export const TemplateBuilder: React.FC = () => {
         {/* Template Selector & Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label="Template"
             value={activeTemplateId}
             onChange={(e) => setActiveTemplateId(e.target.value)}
             className="text-xs font-semibold bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-gray-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -401,14 +299,21 @@ export const TemplateBuilder: React.FC = () => {
               </div>
               <button
                 onClick={addColumn}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-md transition"
+                disabled={Boolean(activeTemplate.layout)}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-md transition disabled:opacity-40"
               >
                 <Plus className="w-3 h-3" />
                 Add Column
               </button>
             </div>
 
-            <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+            {activeTemplate.layout && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                This is the fixed {activeTemplate.layout === 'format_a_monthly' ? 'Format A' : 'Format B'} layout, copied from your sample invoice, so its columns
+                can't be changed here. Use <strong>Clone</strong> to make an editable copy.
+              </div>
+            )}
+            <div className={`space-y-2 max-h-[460px] overflow-y-auto pr-1 ${activeTemplate.layout ? 'opacity-50 pointer-events-none' : ''}`}>
               {activeTemplate.lineTable.columns.map((col, index) => (
                 <div
                   key={col.id}
@@ -423,6 +328,7 @@ export const TemplateBuilder: React.FC = () => {
                       <span className="font-mono text-[10px] text-gray-400 w-4">#{index + 1}</span>
                       <input
                         type="text"
+                        aria-label={`Column ${index + 1} label`}
                         value={col.label}
                         onChange={(e) => updateColumn(col.id, { label: e.target.value })}
                         className="font-semibold text-xs text-gray-900 bg-white border border-gray-300 rounded px-2 py-1 flex-1 focus:ring-1 focus:ring-emerald-500"
@@ -472,6 +378,7 @@ export const TemplateBuilder: React.FC = () => {
                       <span className="text-gray-400 block text-[10px]">Source / Formula</span>
                       <input
                         type="text"
+                        aria-label={`Column ${index + 1} source or formula`}
                         value={col.source}
                         onChange={(e) => updateColumn(col.id, { source: e.target.value })}
                         className="w-full font-mono text-[11px] bg-white border border-gray-300 rounded px-1.5 py-0.5 text-gray-700"
@@ -480,6 +387,7 @@ export const TemplateBuilder: React.FC = () => {
                     <div>
                       <span className="text-gray-400 block text-[10px]">Format</span>
                       <select
+                        aria-label={`Column ${index + 1} format`}
                         value={col.format}
                         onChange={(e) => updateColumn(col.id, { format: e.target.value as any })}
                         className="w-full bg-white border border-gray-300 rounded px-1.5 py-0.5 text-gray-700"
@@ -495,6 +403,7 @@ export const TemplateBuilder: React.FC = () => {
                     <div>
                       <span className="text-gray-400 block text-[10px]">Align</span>
                       <select
+                        aria-label={`Column ${index + 1} alignment`}
                         value={col.align}
                         onChange={(e) => updateColumn(col.id, { align: e.target.value as any })}
                         className="w-full bg-white border border-gray-300 rounded px-1.5 py-0.5 text-gray-700"
@@ -529,6 +438,7 @@ export const TemplateBuilder: React.FC = () => {
             <div className="flex gap-2">
               <input
                 type="text"
+                aria-label="Formula to test"
                 value={testFormula}
                 onChange={(e) => setTestFormula(e.target.value)}
                 className="font-mono text-xs flex-1 border border-gray-300 rounded-lg px-3 py-2 bg-gray-50 focus:bg-white focus:ring-1 focus:ring-emerald-500"

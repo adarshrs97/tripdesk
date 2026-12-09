@@ -17,6 +17,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { FlagsService } from '../../services/flagsService';
+import { MastersService } from '../../services/mastersService';
 import {
   InternalFlag,
   InternalFlagInput,
@@ -24,6 +25,7 @@ import {
   FlagSeverity,
 } from '../../engine/flags';
 import { useAuth } from '../../context/AuthContext';
+import { InfoTip } from '../help/InfoTip';
 
 export const InternalFlagsManager: React.FC = () => {
   const { currentUser } = useAuth();
@@ -60,9 +62,24 @@ export const InternalFlagsManager: React.FC = () => {
     }
   };
 
+  // Names for every entity a flag can point at (flags are matched by record id when assigning)
+  const [entityOptions, setEntityOptions] = useState<Record<string, Array<{ id: string; name: string }>>>({});
   useEffect(() => {
     loadFlags();
+    Promise.all([MastersService.getDrivers(), MastersService.getVehicles(), MastersService.getCustomers(), MastersService.getVendors()]).then(
+      ([drivers, vehicles, customers, vendors]) =>
+        setEntityOptions({
+          driver: drivers.map((d) => ({ id: d.id, name: d.name })),
+          vehicle: vehicles.map((v) => ({ id: v.id, name: `${v.displayRegNo}${v.makeModel ? ` · ${v.makeModel}` : ''}` })),
+          customer: customers.map((c) => ({ id: c.id, name: c.name })),
+          vendor: vendors.filter((v) => v.vendorType !== 'hotel').map((v) => ({ id: v.id, name: v.name })),
+          hotel: vendors.filter((v) => v.vendorType === 'hotel').map((v) => ({ id: v.id, name: v.name })),
+        })
+    );
   }, []);
+
+  const entityName = (type: string, id: string) =>
+    entityOptions[type]?.find((o) => o.id.toLowerCase() === id.toLowerCase())?.name || `${id} (not found in masters)`;
 
   const handleCreateFlag = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,7 +148,8 @@ export const InternalFlagsManager: React.FC = () => {
       const match =
         f.title.toLowerCase().includes(q) ||
         f.description.toLowerCase().includes(q) ||
-        f.entityId.toLowerCase().includes(q);
+        f.entityId.toLowerCase().includes(q) ||
+        entityName(f.entityType, f.entityId).toLowerCase().includes(q);
       if (!match) return false;
     }
     return true;
@@ -357,7 +375,7 @@ export const InternalFlagsManager: React.FC = () => {
                       </span>
                       <div>
                         <span className="text-[10px] font-semibold text-ink-faint uppercase tracking-wider block">
-                          {flag.entityType} · {flag.entityId}
+                          {flag.entityType} · {entityName(flag.entityType, flag.entityId)}
                         </span>
                         <h3 className="font-heading font-bold text-sm text-ink">{flag.title}</h3>
                       </div>
@@ -448,7 +466,7 @@ export const InternalFlagsManager: React.FC = () => {
                   <label className="block text-ink font-semibold mb-1">Entity Type</label>
                   <select
                     value={newFlagInput.entityType}
-                    onChange={(e) => setNewFlagInput({ ...newFlagInput, entityType: e.target.value as FlagEntityType })}
+                    onChange={(e) => setNewFlagInput({ ...newFlagInput, entityType: e.target.value as FlagEntityType, entityId: '' })}
                     className="w-full bg-paper border border-line rounded-lg px-3 py-2 text-ink capitalize"
                   >
                     <option value="driver">Driver</option>
@@ -460,20 +478,28 @@ export const InternalFlagsManager: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-ink font-semibold mb-1">Entity Identifier / Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. KL 01 CP 3284, Hemanth, VTL"
+                  <label className="block text-ink font-semibold mb-1">Which {newFlagInput.entityType}</label>
+                  <select
                     value={newFlagInput.entityId}
                     onChange={(e) => setNewFlagInput({ ...newFlagInput, entityId: e.target.value })}
                     required
                     className="w-full bg-paper border border-line rounded-lg px-3 py-2 text-ink"
-                  />
+                  >
+                    <option value="">— pick —</option>
+                    {(entityOptions[newFlagInput.entityType] || []).map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                  {(entityOptions[newFlagInput.entityType] || []).length === 0 && (
+                    <p className="text-[11px] text-ink-faint mt-1">No {newFlagInput.entityType}s in the masters yet.</p>
+                  )}
                 </div>
               </div>
 
               <div>
-                <label className="block text-ink font-semibold mb-1">Severity Level</label>
+                <label className="block text-ink font-semibold mb-1">Severity Level<InfoTip term="internalFlag" /></label>
                 <div className="grid grid-cols-3 gap-2">
                   {(['note', 'caution', 'avoid'] as const).map((sev) => {
                     const isSelected = newFlagInput.severity === sev;

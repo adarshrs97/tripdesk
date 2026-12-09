@@ -52,6 +52,7 @@ export interface PerTripPackageParams {
   extraKmRate: number;            // e.g. 15
   minCharge?: number;
   roundingMode?: RoundingMode;
+  usageLabel?: string;            // Format B line wording, default "City usage"
 }
 
 export interface LineExplanation {
@@ -67,6 +68,11 @@ export interface LineExplanation {
 export interface Format1RowResult {
   date: string;
   vehicleType: string;
+  vehicleName?: string;           // Format B "Vehicle name" column
+  vehicleSlot?: string;
+  extrasAmount?: number;          // toll + parking + permit + others
+  extrasLabel?: string;
+  description?: string;           // auto-generated line description
   totalMinutes: number;
   durationMinutes?: number;
   durationFormatted?: string;

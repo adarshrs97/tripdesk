@@ -8,6 +8,17 @@ import { EXACT_SEED_VTL_AUG_2026 } from '../services/ledgerService';
 
 import { createTestClient, assertTestDatabaseGuard, TEST_PG_CONFIG } from './testDbHelper';
 
+/** Test DB only: retire earlier test invoices for this contract/period (one live invoice per period is now enforced). */
+async function retireTestInvoices(contractId: string, periodFrom: string) {
+  const c = await createTestClient();
+  try {
+    await c.query("UPDATE invoices SET status = 'cancelled' WHERE contract_id = $1 AND period_from = $2 AND status <> 'cancelled'", [contractId, periodFrom]);
+  } finally {
+    await c.end();
+  }
+}
+
+
 describe('Milestone 6: Payments, Receivables, TDS, Credit/Debit Notes & Admin Controls', () => {
   const pgConfig = { ...TEST_PG_CONFIG, database: 'test' };
   let testInvoiceId: string;
@@ -59,6 +70,8 @@ describe('Milestone 6: Payments, Receivables, TDS, Credit/Debit Notes & Admin Co
       );
 
       expect(calc.totalAmount).toBe(68662);
+
+      await retireTestInvoices(vtlContractId, '2026-08-01');
 
       const issueRes = await ServerInvoiceService.issueInvoice({
         supplierId: cityToursSupplierId,
@@ -373,6 +386,7 @@ describe('Milestone 6: Payments, Receivables, TDS, Credit/Debit Notes & Admin Co
       let cancelTestInvoiceId: string;
       try {
         // Issue an invoice to cancel
+        await retireTestInvoices(vtlContractId, '2026-08-01');
         const issueRes = await ServerInvoiceService.issueInvoice({
           supplierId: cityToursSupplierId,
           customerId: vtlCustomerId,

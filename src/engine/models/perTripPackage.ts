@@ -3,6 +3,7 @@
 import { DayLedgerEntry, PerTripPackageParams, Format1RowResult, Format1InvoiceResult, LineExplanation } from '../types';
 import { applyRounding, inrWords, toPaise, toRupees } from '../currency';
 import { formatMinutesToHM } from '../duration';
+import { describeUsageLine } from '../invoiceFormats';
 
 export function calculateFormat1Row(
   entry: DayLedgerEntry,
@@ -20,7 +21,21 @@ export function calculateFormat1Row(
   const additionalHoursAmount = Math.round((additionalMinutes / 60) * params.extraHourRate * 100) / 100;
   const additionalKmAmount = additionalKm * params.extraKmRate;
 
-  const lineTotalPaise = toPaise(params.baseAmount) + toPaise(additionalHoursAmount) + toPaise(additionalKmAmount);
+  // Extras billed at actuals on the itemised invoice (Format B "Extras" column)
+  const toll = entry.toll || 0;
+  const parking = entry.parking || 0;
+  const permit = entry.permit || 0;
+  const others = (entry.otherCharges || 0) + (entry.airportTax || 0);
+  const extrasAmount = toRupees(toPaise(toll) + toPaise(parking) + toPaise(permit) + toPaise(others));
+  const extrasParts = [
+    toll ? `Toll ${toll}` : '',
+    parking ? `Parking ${parking}` : '',
+    permit ? `Permit ${permit}` : '',
+    others ? `Others ${others}` : '',
+  ].filter(Boolean);
+
+  const lineTotalPaise =
+    toPaise(params.baseAmount) + toPaise(additionalHoursAmount) + toPaise(additionalKmAmount) + toPaise(extrasAmount);
   const lineTotal = toRupees(lineTotalPaise);
 
   const explanations: LineExplanation[] = [
@@ -59,9 +74,32 @@ export function calculateFormat1Row(
     });
   }
 
+  if (extrasAmount > 0) {
+    explanations.push({
+      field: 'extras',
+      label: `Extras (${extrasParts.join(', ')})`,
+      calculation: 'Toll / parking / permit / others at actuals',
+      quantity: 1,
+      unit: 'actuals',
+      amount: extrasAmount,
+    });
+  }
+
   return {
     date: entry.date,
     vehicleType,
+    vehicleName: entry.vehiclePlate || '',
+    vehicleSlot: entry.vehicleSlot || undefined,
+    extrasAmount,
+    extrasLabel: extrasParts.join(', '),
+    description: describeUsageLine({
+      usageLabel: params.usageLabel,
+      vehicleType,
+      totalMinutes,
+      totalKm,
+      includedMinutes,
+      includedKm: params.includedKm,
+    }),
     totalMinutes,
     durationMinutes: totalMinutes,
     durationFormatted: formatMinutesToHM(totalMinutes),
@@ -88,6 +126,13 @@ export function calculateFormat1Invoice(
   let subtotalPaise = 0;
 
   for (const entry of entries) {
+    // Non-working days (Sunday / Holiday / Leave / No-run) appear in the ledger but are never billed.
+    // A row with no KM and no duty time (e.g. an untouched day) is never billed either.
+    const hasUsage = (entry.usedKm || 0) > 0 || (entry.durationMinutes || 0) > 0;
+    const isNonWorking = ['SUNDAY', 'HOLIDAY', 'NO_RUN', 'LEAVE', 'BREAKDOWN'].includes(entry.dayStatus);
+    if (!hasUsage && (isNonWorking || entry.dayStatus === 'RUN' || entry.dayStatus === 'SUBSTITUTE')) {
+      continue;
+    }
     const rowRes = calculateFormat1Row(entry, params);
     rows.push(rowRes);
     subtotalPaise += toPaise(rowRes.lineTotal);

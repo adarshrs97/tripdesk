@@ -42,33 +42,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { currentUser, setCurrentRole, canAccess, logout } = useAuth();
   const { activeSupplier } = useSuppliers();
-  const { getModulesForNav } = useModules();
+  const { getModulesForNav, modules } = useModules();
   const [isQuickInvoiceOpen, setIsQuickInvoiceOpen] = useState(false);
 
   // Strict Apple-Simple 6 Top-Level Nav Items
   const topNavItems: TopNavItem[] = [
     { id: 'home', defaultView: 'dashboard', label: 'Home', icon: LayoutDashboard },
-    { id: 'ledger', defaultView: 'ledger', label: 'Trip Ledger', icon: BookOpen, badge: 'Aug 26', badgeColor: 'brand' },
-    { id: 'invoices', defaultView: 'invoices', label: 'Invoices', icon: Receipt, badge: '2 Due', badgeColor: 'amber' },
+    { id: 'ledger', defaultView: 'ledger', label: 'Trip Ledger', icon: BookOpen },
+    { id: 'invoices', defaultView: 'invoices', label: 'Invoices', icon: Receipt },
     { id: 'customers', defaultView: 'customers', label: 'Customers', icon: Building, minRole: 'staff' },
     { id: 'fleet', defaultView: 'fleet', label: 'Fleet & Drivers', icon: Car, minRole: 'staff' },
     { id: 'more', defaultView: 'settings', label: 'More & Settings', icon: MoreHorizontal, minRole: 'staff' },
   ];
 
-  // Determine active parent
-  const activeParent: TopNavParent = (() => {
-    if (currentView === 'dashboard') return 'home';
-    if (currentView === 'ledger' || currentView === 'approvals') return 'ledger';
-    if (currentView === 'invoices') return 'invoices';
-    if (currentView === 'customers' || currentView === 'quotes' || currentView === 'bookings' || currentView === 'enquiries' || currentView === 'tripplanning') return 'customers';
-    if (currentView === 'fleet' || currentView === 'compliance' || currentView === 'expenses' || currentView === 'staff') return 'fleet';
-    return 'more';
-  })();
+  // The open section comes from the module list, so every page (e.g. Receivables under Invoices) highlights its own section
+  const activeParent: TopNavParent =
+    (modules.find((m) => m.viewId === currentView)?.navParent as TopNavParent | undefined) || (currentView === 'driver' ? 'ledger' : 'more');
 
   const subModules = getModulesForNav(activeParent);
 
   return (
-    <aside role="navigation" aria-label="Primary Navigation" className="w-64 bg-sidebar-bg text-sidebar-ink flex flex-col h-screen select-none border-r border-sidebar-active/60 shrink-0">
+    <aside data-guide="sidebar" role="navigation" aria-label="Primary Navigation" className="w-64 bg-sidebar-bg text-sidebar-ink flex flex-col h-screen select-none border-r border-sidebar-active/60 shrink-0">
       {/* Brand Header */}
       <div className="p-4 border-b border-sidebar-active/80 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -249,7 +243,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
         <div className="mt-1.5 px-2 flex items-center justify-between text-[10px] text-sidebar-ink/50 font-mono">
           <span>Starciti Desk v{APP_VERSION}</span>
-          <span className="text-emerald-500/80">Self-Hosted</span>
+          <span className="text-emerald-300">Self-Hosted</span>
         </div>
       </div>
 
@@ -257,7 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <QuickInvoiceModal
           onClose={() => setIsQuickInvoiceOpen(false)}
           onInvoiceCreated={() => {
-            onSelectView('accounts');
+            onSelectView('receivables');
           }}
         />
       )}

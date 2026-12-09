@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   CalendarCheck,
   Car,
@@ -9,7 +9,10 @@ import {
   Clock,
   Phone,
 } from 'lucide-react';
-import { Booking } from '../../engine/dispatch/types';
+import { Booking, CUSTOMER_TYPE_LABELS } from '../../engine/dispatch/types';
+import { MastersService, Vehicle, Driver, driverAssignability, driverTripPay } from '../../services/mastersService';
+import { QuickInvoiceModal } from '../billing/QuickInvoiceModal';
+import type { BookingInvoiceDraft } from '../../services/dispatchService';
 import { DispatchService } from '../../services/dispatchService';
 import { FlagsService } from '../../services/flagsService';
 import { InternalFlag } from '../../engine/flags';
@@ -28,8 +31,8 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   // Allocation Modal State
   const [showAllocateModal, setShowAllocateModal] = useState(false);
   const [allocatingBooking, setAllocatingBooking] = useState<Booking | null>(null);
-  const [selectedVehicleId, setSelectedVehicleId] = useState('10000000-0000-0000-0000-000000000001');
-  const [selectedDriverId, setSelectedDriverId] = useState('d0000000-0000-0000-0000-000000000001');
+  const [selectedVehicleId, setSelectedVehicleId] = useState('');
+  const [selectedDriverId, setSelectedDriverId] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
   const [resurfacedFlags, setResurfacedFlags] = useState<InternalFlag[]>([]);
   const [allocationError, setAllocationError] = useState<string | null>(null);
@@ -39,22 +42,16 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   const [dutyPassengerName, setDutyPassengerName] = useState('');
   const [dutyPassengerPhone, setDutyPassengerPhone] = useState('');
   const [dutyReportingTime, setDutyReportingTime] = useState('08:30');
-  const [dutyOpeningKm, setDutyOpeningKm] = useState('155622');
+  const [dutyOpeningKm, setDutyOpeningKm] = useState('');
 
-  // Real Fleet Vehicles & Drivers from owner records
-  const FLEET_VEHICLES = [
-    { id: '10000000-0000-0000-0000-000000000001', plate: 'KL 01 CP 3284', model: 'Maruti Suzuki 7-Seat AC' },
-    { id: '10000000-0000-0000-0000-000000000002', plate: 'KL 82 4889', model: 'Ertiga' },
-    { id: '10000000-0000-0000-0000-000000000003', plate: 'KL 74 E 3694', model: 'Attached (Substitute)' },
-    { id: '10000000-0000-0000-0000-000000000004', plate: 'KL 21 M 2378', model: 'Dzire' },
-  ];
+  // Vehicles & drivers come from the masters (previously a hard-coded list with made-up phone numbers)
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
 
-  const FLEET_DRIVERS = [
-    { id: 'd0000000-0000-0000-0000-000000000001', name: 'Hemanth Kumar', phone: '+91 94470 99887' },
-    { id: 'd0000000-0000-0000-0000-000000000002', name: 'Muhammad Fayaz.s', phone: '+91 98471 11223' },
-    { id: 'd0000000-0000-0000-0000-000000000003', name: 'Asheerkhan', phone: '+91 97455 33445' },
-    { id: 'd0000000-0000-0000-0000-000000000004', name: 'Afzal', phone: '+91 99950 66778' },
-  ];
+  // Bookings list: Vehicle Name column can be sorted and filtered (requirements 4.1)
+  const [vehicleFilter, setVehicleFilter] = useState<'all' | 'assigned' | 'unassigned' | string>('all');
+  const [sortKey, setSortKey] = useState<'pickup' | 'vehicle'>('pickup');
+  const [sortAsc, setSortAsc] = useState(true);
 
   const loadData = async () => {
     const list = await DispatchService.getBookings();
@@ -63,11 +60,48 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
   useEffect(() => {
     loadData();
+    MastersService.getVehicles().then(setVehicles);
+    MastersService.getDrivers().then(setDrivers);
   }, []);
+
+  const vehicleNameOf = (b: Booking) => b.allocatedVehicleName || b.allocatedVehiclePlate || '';
+
+  const visibleBookings = useMemo(() => {
+    let list = [...bookings];
+    if (vehicleFilter === 'assigned') list = list.filter((b) => vehicleNameOf(b));
+    else if (vehicleFilter === 'unassigned') list = list.filter((b) => !vehicleNameOf(b));
+    else if (vehicleFilter !== 'all') list = list.filter((b) => vehicleNameOf(b) === vehicleFilter);
+    list.sort((a, b) => {
+      const av = sortKey === 'vehicle' ? vehicleNameOf(a) || '\uffff' : a.pickupDateTime;
+      const bv = sortKey === 'vehicle' ? vehicleNameOf(b) || '\uffff' : b.pickupDateTime;
+      return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+    });
+    return list;
+  }, [bookings, vehicleFilter, sortKey, sortAsc]);
+
+  const vehicleNames = useMemo(() => [...new Set(bookings.map(vehicleNameOf).filter(Boolean))].sort(), [bookings]);
+
+  const toggleSort = (key: 'pickup' | 'vehicle') => {
+    if (sortKey === key) setSortAsc(!sortAsc);
+    else {
+      setSortKey(key);
+      setSortAsc(true);
+    }
+  };
+
+  const fmtPickup = (iso: string) => {
+    if (!iso) return '—';
+    const [d, t] = iso.split('T');
+    return `${d.split('-').reverse().join('/')} ${t ? t.slice(0, 5) : ''}`;
+  };
 
   // Check flags whenever vehicle or driver changes in allocation modal
   useEffect(() => {
     const checkFlags = async () => {
+      if (!selectedVehicleId || !selectedDriverId) {
+        setResurfacedFlags([]);
+        return;
+      }
       const vFlags = await FlagsService.getFlagsForEntity('vehicle', selectedVehicleId);
       const dFlags = await FlagsService.getFlagsForEntity('driver', selectedDriverId);
       setResurfacedFlags([...vFlags, ...dFlags].filter((f) => f.isActive));
@@ -79,6 +113,8 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
   const handleOpenAllocate = (b: Booking) => {
     setAllocatingBooking(b);
+    setSelectedVehicleId(b.allocatedVehicleId || '');
+    setSelectedDriverId(b.allocatedDriverId || '');
     setOverrideReason('');
     setAllocationError(null);
     setShowAllocateModal(true);
@@ -88,17 +124,22 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     e.preventDefault();
     if (!allocatingBooking) return;
 
-    const veh = FLEET_VEHICLES.find((v) => v.id === selectedVehicleId)!;
-    const drv = FLEET_DRIVERS.find((d) => d.id === selectedDriverId)!;
+    const veh = vehicles.find((v) => v.id === selectedVehicleId);
+    const drv = drivers.find((d) => d.id === selectedDriverId);
+    if (!veh || !drv) {
+      setAllocationError('Pick a vehicle and a driver.');
+      return;
+    }
 
     try {
       await DispatchService.allocateVehicleAndDriver(allocatingBooking.id, {
         vehicleId: veh.id,
-        vehiclePlate: veh.plate,
-        vehicleModel: veh.model,
+        vehiclePlate: veh.displayRegNo,
+        vehicleModel: veh.makeModel || veh.vehicleType || '',
+        vehicleName: [veh.makeModel, veh.displayRegNo].filter(Boolean).join(' '),
         driverId: drv.id,
         driverName: drv.name,
-        driverPhone: drv.phone,
+        driverPhone: drv.phone || undefined,
         overrideReason: overrideReason.trim() || undefined,
       });
 
@@ -113,6 +154,8 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     setAllocatingBooking(b);
     setDutyPassengerName(b.customerName);
     setDutyPassengerPhone(b.customerPhone);
+    const v = vehicles.find((x) => x.id === b.allocatedVehicleId);
+    setDutyOpeningKm(v ? String(v.currentOdometer) : '');
     setShowDutySlipModal(true);
   };
 
@@ -122,7 +165,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
     await DispatchService.createDutySlip(allocatingBooking.id, {
       reportingTime: dutyReportingTime,
-      openingKm: parseFloat(dutyOpeningKm) || 100000,
+      openingKm: parseFloat(dutyOpeningKm) || 0,
       openingTime: dutyReportingTime,
       passengerName: dutyPassengerName,
       passengerPhone: dutyPassengerPhone,
@@ -135,21 +178,13 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     }
   };
 
+  // Billing a booking opens Quick Invoice filled in from the booking and its quote (a real numbered invoice)
+  const [invoiceDraft, setInvoiceDraft] = useState<BookingInvoiceDraft | null>(null);
   const handleConvertToInvoice = async (b: Booking) => {
-    const confirmIssue = window.confirm(
-      `Generate final invoice for Booking ${b.bookingNumber}?\nAgreed Total: ₹${b.agreedEstimatedTotal.toLocaleString('en-IN')}\nAdvance Deducted: ₹${b.advanceAmountReceived.toLocaleString('en-IN')}\n\nNote: Uses TEST series on this machine.`
-    );
-    if (!confirmIssue) return;
-
     try {
-      const res = await DispatchService.convertBookingToInvoice(b.id, 'TEST');
-      alert(`Invoice Issued Successfully!\nInvoice No: ${res.invoiceNumber}\nNet Receivable: ₹${res.netPayable.toLocaleString('en-IN')}`);
-      await loadData();
-      if (onNavigateToInvoice) {
-        onNavigateToInvoice(res.invoiceId);
-      }
+      setInvoiceDraft(await DispatchService.buildBookingInvoiceDraft(b.id));
     } catch (err: any) {
-      alert(`Invoice generation failed: ${err.message}`);
+      alert(err.message);
     }
   };
 
@@ -175,29 +210,54 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
         </div>
       </div>
 
-      {/* Bookings Table */}
-      <div className="bg-card border border-line rounded-xl overflow-hidden shadow-xs">
+      {/* Bookings list (requirements 4.1) */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <label className="flex items-center gap-1.5">
+          <span className="font-semibold text-ink-soft">Vehicle</span>
+          <select value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)} className="border border-line rounded-lg px-2 py-1" aria-label="Filter by vehicle name">
+            <option value="all">All bookings</option>
+            <option value="assigned">On the road (vehicle assigned)</option>
+            <option value="unassigned">Unassigned</option>
+            {vehicleNames.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="bg-card border border-line rounded-xl overflow-x-auto shadow-xs">
         <table className="min-w-full divide-y divide-line text-xs">
           <thead className="bg-paper text-ink-soft font-semibold uppercase">
             <tr>
-              <th className="px-4 py-3 text-left">Booking Ref</th>
-              <th className="px-4 py-3 text-left">Customer</th>
-              <th className="px-4 py-3 text-left">Pickup &amp; Schedule</th>
-              <th className="px-4 py-3 text-left">Allocated Fleet</th>
-              <th className="px-4 py-3 text-right">Estimated &amp; Advance</th>
+              <th className="px-4 py-3 text-left">Booking ID</th>
+              <th className="px-4 py-3 text-left">Guest / company</th>
+              <th className="px-4 py-3 text-left">Customer type</th>
+              <th className="px-4 py-3 text-left">
+                <button type="button" onClick={() => toggleSort('pickup')} className="uppercase font-semibold">
+                  Pickup date &amp; time {sortKey === 'pickup' ? (sortAsc ? '▲' : '▼') : ''}
+                </button>
+              </th>
+              <th className="px-4 py-3 text-left">
+                <button type="button" onClick={() => toggleSort('vehicle')} className="uppercase font-semibold">
+                  Vehicle name {sortKey === 'vehicle' ? (sortAsc ? '▲' : '▼') : ''}
+                </button>
+              </th>
+              <th className="px-4 py-3 text-left">Driver</th>
+              <th className="px-4 py-3 text-right">Total &amp; advance</th>
               <th className="px-4 py-3 text-center">Status</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {bookings.length === 0 ? (
+            {visibleBookings.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-ink-soft">
-                  No confirmed bookings yet. Convert an active quote or capture an enquiry.
+                <td colSpan={9} className="px-4 py-8 text-center text-ink-soft">
+                  No bookings match. Bookings are created when a guest accepts a quotation.
                 </td>
               </tr>
             ) : (
-              bookings.map((b) => (
+              visibleBookings.map((b) => (
                 <tr key={b.id} className="hover:bg-paper/50">
                   <td className="px-4 py-3 whitespace-nowrap">
                     <div className="font-mono font-bold text-brand">{b.bookingNumber}</div>
@@ -205,91 +265,104 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-semibold text-ink">{b.customerName}</div>
-                    <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
-                      <Phone className="w-3 h-3 text-ink-faint" />
-                      {b.customerPhone}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="text-ink font-medium truncate max-w-xs">{b.pickupAddress} &rarr; {b.destination}</div>
-                    <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
-                      <Clock className="w-3 h-3 text-ink-faint" />
-                      {b.pickupDateTime.replace('T', ' ')}
+                    {b.customerPhone && (
+                      <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
+                        <Phone className="w-3 h-3 text-ink-faint" />
+                        {b.customerPhone}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-ink-faint truncate max-w-[220px]">
+                      {b.pickupAddress} &rarr; {b.destination}
                     </div>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    {b.allocatedVehiclePlate ? (
-                      <div>
-                        <div className="font-semibold text-ink flex items-center gap-1">
-                          <Car className="w-3.5 h-3.5 text-brand" />
-                          {b.allocatedVehiclePlate}
-                        </div>
-                        <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
-                          <User className="w-3 h-3 text-ink-faint" />
-                          {b.allocatedDriverName}
-                        </div>
-                        {b.overrideReason && (
-                          <span className="inline-block mt-1 text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                            Override Logged
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-amber-700 font-semibold text-[11px] bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                        Pending Fleet Allocation
+                    {b.customerType ? CUSTOMER_TYPE_LABELS[b.customerType] : '—'}
+                    {b.agentName && <div className="text-[10px] text-ink-faint">via {b.agentName}</div>}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-ink-faint" />
+                      {fmtPickup(b.pickupDateTime)}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {vehicleNameOf(b) ? (
+                      <span className="font-semibold text-ink flex items-center gap-1">
+                        <Car className="w-3.5 h-3.5 text-brand" />
+                        {vehicleNameOf(b)}
                       </span>
+                    ) : (
+                      <span className="text-ink-faint">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {b.allocatedDriverName ? (
+                      <span className="flex items-center gap-1">
+                        <User className="w-3 h-3 text-ink-faint" />
+                        {b.allocatedDriverName}
+                      </span>
+                    ) : null}
+                    {b.allocatedDriverName && (() => {
+                      const drv = drivers.find((d) => d.id === b.allocatedDriverId);
+                      const pay = drv ? driverTripPay(drv, b.agreedEstimatedTotal) : null;
+                      return pay != null ? (
+                        <span className="block text-[10px] text-ink-faint">Driver pay ₹{pay.toLocaleString('en-IN')} ({drv!.payPercent}%)</span>
+                      ) : null;
+                    })()}
+                    {!b.allocatedDriverName ? (
+                      <span className="text-ink-faint">—</span>
+                    ) : null}
+                    {b.overrideReason && (
+                      <span className="inline-block mt-1 text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">Override logged</span>
                     )}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <div className="font-mono font-bold text-ink">
-                      ₹{b.agreedEstimatedTotal.toLocaleString('en-IN')}
-                    </div>
+                    <div className="font-mono font-bold text-ink">₹{b.agreedEstimatedTotal.toLocaleString('en-IN')}</div>
                     <div className="text-[11px] text-emerald-700 font-medium">
-                      Adv: ₹{b.advanceAmountReceived.toLocaleString('en-IN')} ({b.advancePaymentMode || 'N/A'})
+                      Adv: ₹{b.advanceAmountReceived.toLocaleString('en-IN')}
+                      {b.advancePaymentMode ? ` (${b.advancePaymentMode})` : ''}
                     </div>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-center">
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold capitalize ${
-                        b.status === 'completed'
-                          ? 'bg-purple-100 text-purple-800'
-                          : b.status === 'dispatched'
-                          ? 'bg-blue-100 text-blue-800'
-                          : 'bg-emerald-100 text-emerald-800'
+                        b.status === 'completed' ? 'bg-purple-100 text-purple-800' : b.status === 'dispatched' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
                       {b.status}
                     </span>
+                    {(() => {
+                      const slip = (b as any).dutySlip;
+                      if (!slip?.openingKm) return null;
+                      return (
+                        <div className="text-[10px] text-ink-soft mt-1 font-mono" title="Readings entered by the driver">
+                          {slip.closingKm != null
+                            ? `${slip.totalKmRun} km · ${slip.totalHours} h`
+                            : `started ${slip.openingTime} · ${slip.openingKm} km`}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-right space-x-2">
                     {b.status !== 'completed' && (
-                      <button
-                        onClick={() => handleOpenAllocate(b)}
-                        className="px-2.5 py-1 text-xs font-semibold rounded bg-paper border border-line text-ink hover:border-brand"
-                      >
-                        {b.allocatedVehiclePlate ? 'Re-assign' : 'Allocate Fleet'}
+                      <button onClick={() => handleOpenAllocate(b)} className="px-2.5 py-1 text-xs font-semibold rounded bg-paper border border-line text-ink hover:border-brand">
+                        {vehicleNameOf(b) ? 'Re-assign' : 'Assign vehicle'}
                       </button>
                     )}
-
                     {b.allocatedVehiclePlate && !b.dutySlipId && (
-                      <button
-                        onClick={() => handleOpenDutySlipModal(b)}
-                        className="px-2.5 py-1 text-xs font-semibold rounded bg-brand-tint text-brand-dark hover:bg-brand hover:text-white transition-colors"
-                      >
-                        Duty Slip
+                      <button onClick={() => handleOpenDutySlipModal(b)} className="px-2.5 py-1 text-xs font-semibold rounded bg-brand-tint text-brand-dark hover:bg-brand hover:text-white">
+                        Duty slip
                       </button>
                     )}
-
-                    {b.status !== 'completed' ? (
-                      <button
-                        onClick={() => handleConvertToInvoice(b)}
-                        className="px-2.5 py-1 text-xs font-semibold rounded bg-emerald-700 text-white hover:bg-emerald-800 transition-colors shadow-xs"
-                      >
-                        Issue Invoice
-                      </button>
+                    {!b.invoiceId ? (
+                      b.status !== 'cancelled' && (
+                        <button onClick={() => handleConvertToInvoice(b)} className="px-2.5 py-1 text-xs font-semibold rounded bg-emerald-700 text-white hover:bg-emerald-800 shadow-xs">
+                          Issue invoice
+                        </button>
+                      )
                     ) : (
-                      <span className="text-[11px] text-purple-700 font-semibold font-mono">
-                        {b.invoiceId}
+                      <span className="text-[11px] text-purple-700 font-semibold font-mono" title="Invoiced — see Receivables">
+                        Invoice {(b as any).invoiceNumber || ''}
                       </span>
                     )}
                   </td>
@@ -324,9 +397,12 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                   onChange={(e) => setSelectedVehicleId(e.target.value)}
                   className="w-full px-3 py-2 border border-line rounded-lg font-semibold text-ink focus:border-brand focus:outline-none"
                 >
-                  {FLEET_VEHICLES.map((v) => (
+                  <option value="">— pick a vehicle —</option>
+                  {vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.plate} - {v.model}
+                      {v.displayRegNo}
+                      {v.makeModel ? ` - ${v.makeModel}` : ''}
+                      {v.ownership === 'hired' ? ' (hired)' : ''}
                     </option>
                   ))}
                 </select>
@@ -339,11 +415,18 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                   onChange={(e) => setSelectedDriverId(e.target.value)}
                   className="w-full px-3 py-2 border border-line rounded-lg font-semibold text-ink focus:border-brand focus:outline-none"
                 >
-                  {FLEET_DRIVERS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.phone})
-                    </option>
-                  ))}
+                  <option value="">— pick a driver —</option>
+                  {drivers.map((d) => {
+                    const check = driverAssignability(d, allocatingBooking.pickupDateTime?.slice(0, 10));
+                    return (
+                      <option key={d.id} value={d.id} disabled={!check.assignable}>
+                        {d.name}
+                        {d.locationOfOperation ? ` · ${d.locationOfOperation}` : ''}
+                        {d.driverType !== 'permanent' ? ` · ${d.driverType.replace('_', '-')}` : ''}
+                        {!check.assignable ? ` — ${check.reason}` : check.needsCloserReview ? ' — police clearance under review' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -493,6 +576,21 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+      {invoiceDraft && (
+        <QuickInvoiceModal
+          prefill={invoiceDraft}
+          onClose={() => {
+            setInvoiceDraft(null);
+            loadData();
+          }}
+          onIssued={(invoiceId, invoiceNumber) => {
+            DispatchService.markBookingInvoiced(invoiceDraft.bookingId, invoiceId, invoiceNumber)
+              .then(loadData)
+              .catch((e) => alert(`Invoice ${invoiceNumber} was issued but could not be linked to the booking: ${e.message}`));
+          }}
+          onInvoiceCreated={(id) => onNavigateToInvoice?.(id)}
+        />
       )}
     </div>
   );

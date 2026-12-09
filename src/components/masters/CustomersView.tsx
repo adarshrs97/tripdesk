@@ -5,6 +5,7 @@ import { InternalFlag } from '../../engine/flags';
 import { EntityFlagBadge } from '../flags/EntityFlagBadge';
 import { AddCustomerModal } from './AddCustomerModal';
 import { AddContractModal } from './AddContractModal';
+import { ContractManageModal } from './ContractManageModal';
 import {
   Building,
   AlertTriangle,
@@ -24,7 +25,16 @@ export const CustomersView: React.FC = () => {
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
   const [isAddContractOpen, setIsAddContractOpen] = useState(false);
   const [selectedCustomerIdForContract, setSelectedCustomerIdForContract] = useState<string | undefined>();
+  const [managingContract, setManagingContract] = useState<Contract | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const q = search.trim().toLowerCase();
+  const visibleCustomers = !q
+    ? customers
+    : customers.filter((c) =>
+        [c.name, c.phone, c.email, c.gstin, c.pan, c.contactPerson, c.city, c.customerType]
+          .some((v) => String(v || '').toLowerCase().includes(q) || (q.replace(/\D/g, '').length >= 4 && String(v || '').replace(/\D/g, '').includes(q.replace(/\D/g, ''))))
+      );
 
   const loadData = async () => {
     const [cList, ctList, fList] = await Promise.all([
@@ -143,8 +153,21 @@ export const CustomersView: React.FC = () => {
           </button>
         </div>
       ) : (
+        <div className="space-y-4">
+        <div>
+          <label htmlFor="customer-search" className="sr-only">Search customers</label>
+          <input
+            id="customer-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={lang === 'ml' ? 'പേര്, ഫോൺ, GSTIN…' : 'Search by name, phone, GSTIN, email, city…'}
+            className="w-full md:w-96 px-3 py-2 border border-line rounded-lg text-sm bg-white"
+          />
+          {q && <span className="ml-2 text-xs text-ink-soft">{visibleCustomers.length} of {customers.length}</span>}
+        </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {customers.map((cust) => {
+          {visibleCustomers.map((cust) => {
             const custContracts = contracts.filter((c) => c.customerId === cust.id);
             const custFlags = allFlags.filter(
               (f) =>
@@ -232,7 +255,7 @@ export const CustomersView: React.FC = () => {
                       </div>
                     ) : (
                       custContracts.map((c) => {
-                        const isExpired = c.status === 'expired';
+                        const isExpired = c.status === 'expired' || (c.status !== 'terminated' && c.validTo < new Date().toISOString().slice(0, 10));
 
                         return (
                           <div
@@ -247,8 +270,11 @@ export const CustomersView: React.FC = () => {
                                   Agr #{c.agreementNo}
                                 </span>
                                 <span className="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-brand-tint text-brand">
-                                  {c.invoiceFormat} ({c.contractKind.replace('_', ' ')})
+                                  {(c.billingStyle ? c.billingStyle === 'format_a' : c.pricingModel === 'monthly_fixed') ? 'Format A · monthly' : 'Format B · itemised'}
                                 </span>
+                                {c.status !== 'active' && (
+                                  <span className="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-amber-tint text-amber-ink">{c.status.replace('_', ' ')}</span>
+                                )}
                               </div>
                               {isExpired && (
                                 <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-red-tint text-red flex items-center gap-1">
@@ -263,9 +289,9 @@ export const CustomersView: React.FC = () => {
                                 {lang === 'ml' ? 'കാലാവധി:' : 'Validity:'}{' '}
                                 <strong>{c.validFrom}</strong> to <strong>{c.validTo}</strong>
                               </span>
-                              <span className="font-mono text-brand font-semibold">
-                                {c.pricingModel}
-                              </span>
+                              <button onClick={() => setManagingContract(c)} className="text-brand font-semibold hover:underline">
+                                {lang === 'ml' ? 'പുതുക്കുക / മാറ്റുക' : 'Renew / revise / close'} &rarr;
+                              </button>
                             </div>
                           </div>
                         );
@@ -281,16 +307,17 @@ export const CustomersView: React.FC = () => {
                     <strong className="text-ink font-mono">{cust.defaultInvoiceFormat}</strong>
                   </span>
                   <button
-                    onClick={() => openAddContractForCustomer(cust.id)}
+                    onClick={() => (custContracts[0] ? setManagingContract(custContracts[0]) : openAddContractForCustomer(cust.id))}
                     className="text-brand font-semibold hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    <span>{lang === 'ml' ? 'കരാർ ക്രമീകരിക്കുക' : 'Configure Contracts'}</span>
+                    <span>{lang === 'ml' ? 'കരാർ ക്രമീകരിക്കുക' : 'Manage contract'}</span>
                     <span>&rarr;</span>
                   </button>
                 </div>
               </div>
             );
           })}
+        </div>
         </div>
       )}
 
@@ -301,6 +328,18 @@ export const CustomersView: React.FC = () => {
         onCustomerAdded={handleCustomerAdded}
         lang={lang}
       />
+
+      {managingContract && (
+        <ContractManageModal
+          contract={managingContract}
+          customerName={customers.find((c) => c.id === managingContract.customerId)?.name || ''}
+          onClose={() => setManagingContract(null)}
+          onSaved={async () => {
+            setManagingContract(null);
+            setContracts(await MastersService.getContracts());
+          }}
+        />
+      )}
 
       {/* Add Contract Modal */}
       <AddContractModal

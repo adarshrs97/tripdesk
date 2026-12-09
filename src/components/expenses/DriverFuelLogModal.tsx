@@ -20,27 +20,38 @@ import {
 interface DriverFuelLogModalProps {
   onClose: () => void;
   onEntryLogged?: () => void;
+  /** Set when a driver opens this from the driver app: the driver and vehicle are fixed. */
+  driverId?: string;
+  vehicleId?: string;
 }
 
 export const DriverFuelLogModal: React.FC<DriverFuelLogModalProps> = ({
   onClose,
   onEntryLogged,
+  driverId: fixedDriverId,
+  vehicleId: fixedVehicleId,
 }) => {
   const { currentUser } = useAuth();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [fuelSettings, setFuelSettings] = useState<VehicleFuelSettings[]>([]);
 
   // Form Fields
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('10000000-0000-0000-0000-000000000001');
-  const [entryDate, setEntryDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [odometerReading, setOdometerReading] = useState<string>('156450');
-  const [previousOdometer, setPreviousOdometer] = useState<number>(156000);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(fixedVehicleId || '');
+  const [drivers, setDrivers] = useState<{ id: string; name: string; assignedVehicleId?: string | null }[]>([]);
+  const [chosenDriverId, setChosenDriverId] = useState<string>(fixedDriverId || currentUser?.driverId || '');
+  const driverId = fixedDriverId || currentUser?.driverId || chosenDriverId;
+  const [entryDate, setEntryDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [odometerReading, setOdometerReading] = useState<string>('');
+  const [previousOdometer, setPreviousOdometer] = useState<number>(0);
   const [isFullTank, setIsFullTank] = useState<boolean>(true);
-  const [receiptNumber, setReceiptNumber] = useState<string>('IOCL-98432');
-  const [fuelLitres, setFuelLitres] = useState<string>('25.0');
-  const [ratePerLitre, setRatePerLitre] = useState<string>('96.50');
-  const [fuelStation, setFuelStation] = useState<string>('Indian Oil Killipalam');
-  const [receiptPhotoUrl, setReceiptPhotoUrl] = useState<string>('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=400');
+  const [receiptNumber, setReceiptNumber] = useState<string>('');
+  const [fuelLitres, setFuelLitres] = useState<string>('');
+  const [ratePerLitre, setRatePerLitre] = useState<string>('');
+  const [fuelStation, setFuelStation] = useState<string>('');
+  const [receiptPhotoUrl, setReceiptPhotoUrl] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,6 +65,7 @@ export const DriverFuelLogModal: React.FC<DriverFuelLogModalProps> = ({
         setSelectedVehicleId(v[0].id);
       }
     });
+    if (!fixedDriverId && !currentUser?.driverId) MastersService.getDrivers().then(setDrivers);
     ExpenseService.getFuelSettings().then(setFuelSettings);
   }, []);
 
@@ -76,7 +88,7 @@ export const DriverFuelLogModal: React.FC<DriverFuelLogModalProps> = ({
   const liveValidation = numLitres > 0
     ? validateFuelEntry(
         {
-          driverId: currentUser?.driverId || 'd0000000-0000-0000-0000-000000000001',
+          driverId: driverId,
           vehicleId: selectedVehicleId,
           vehicleType: vehicleCategory,
           entryDate,
@@ -96,11 +108,19 @@ export const DriverFuelLogModal: React.FC<DriverFuelLogModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!driverId) {
+      setErrorMsg('Choose the driver who filled fuel.');
+      return;
+    }
+    if (!receiptPhotoUrl) {
+      setErrorMsg('Take a photo of the fuel receipt.');
+      return;
+    }
     setIsSubmitting(true);
 
     try {
       await ExpenseService.submitFuelEntry({
-        driverId: currentUser?.driverId || 'd0000000-0000-0000-0000-000000000001',
+        driverId: driverId,
         vehicleId: selectedVehicleId,
         vehicleType: vehicleCategory,
         entryDate,
@@ -165,12 +185,33 @@ export const DriverFuelLogModal: React.FC<DriverFuelLogModalProps> = ({
             </div>
           )}
 
+          {!fixedDriverId && !currentUser?.driverId && (
+            <div>
+              <label className="block text-gray-700 font-semibold mb-1">Driver *</label>
+              <select
+                value={chosenDriverId}
+                onChange={(e) => {
+                  setChosenDriverId(e.target.value);
+                  const d = drivers.find((x) => x.id === e.target.value);
+                  if (d?.assignedVehicleId) setSelectedVehicleId(d.assignedVehicleId);
+                }}
+                className="w-full border border-gray-300 rounded-lg px-2.5 py-2 text-xs bg-white"
+              >
+                <option value="">Choose driver…</option>
+                {drivers.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Vehicle & Date */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-gray-700 font-semibold mb-1">Vehicle *</label>
               <select
                 value={selectedVehicleId}
+                disabled={Boolean(fixedVehicleId)}
                 onChange={(e) => setSelectedVehicleId(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-2.5 py-2 text-xs bg-white font-mono"
               >
@@ -346,26 +387,36 @@ export const DriverFuelLogModal: React.FC<DriverFuelLogModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-gray-700 font-semibold mb-1">Receipt Photo URL *</label>
-            <div className="flex gap-2">
+            <label className="block text-gray-700 font-semibold mb-1">Receipt photo *</label>
+            <label className="flex items-center justify-center gap-2 px-3 py-3 bg-gray-100 hover:bg-gray-200 border border-dashed border-gray-400 rounded-lg text-gray-700 cursor-pointer">
+              <Camera className="w-4 h-4 text-amber-700" aria-hidden="true" />
+              <span>{receiptPhotoUrl ? 'Retake photo' : 'Take photo of receipt'}</span>
               <input
-                type="url"
-                required
-                placeholder="https://storage.starciti.com/..."
-                value={receiptPhotoUrl}
-                onChange={(e) => setReceiptPhotoUrl(e.target.value)}
-                className="flex-1 border border-gray-300 rounded-lg px-2.5 py-2 text-xs font-mono bg-white"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                      // Shrink to about 1000 px so the photo stays small on slow phone networks
+                      const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
+                      const c = document.createElement('canvas');
+                      c.width = Math.round(img.width * scale);
+                      c.height = Math.round(img.height * scale);
+                      c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+                      setReceiptPhotoUrl(c.toDataURL('image/jpeg', 0.7));
+                    };
+                    img.src = reader.result as string;
+                  };
+                  reader.readAsDataURL(file);
+                }}
               />
-              <button
-                type="button"
-                onClick={() => setReceiptPhotoUrl('https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=400')}
-                className="px-3 py-2 bg-gray-100 hover:bg-gray-200 border border-gray-300 rounded-lg flex items-center gap-1 text-gray-700 cursor-pointer"
-                title="Simulate Camera Snap"
-              >
-                <Camera className="w-4 h-4 text-amber-700" />
-                <span className="hidden sm:inline">Camera</span>
-              </button>
-            </div>
+            </label>
             {receiptPhotoUrl && (
               <div className="mt-2 p-2 bg-gray-50 border border-gray-200 rounded-xl flex items-center gap-3">
                 <img

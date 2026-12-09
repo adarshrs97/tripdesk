@@ -4,15 +4,18 @@ import { INITIAL_SUPPLIERS } from '../data/initialSuppliers';
 describe('Milestone 0 Smoke Test', () => {
   it('should load initial supplier profiles with proper legal and trade names', () => {
     expect(INITIAL_SUPPLIERS.length).toBe(2);
-    const starciti = INITIAL_SUPPLIERS.find(s => s.id === 'supplier-starciti-group');
+    const starciti = INITIAL_SUPPLIERS.find(s => s.id === 'a0000000-0000-0000-0000-000000000001');
     expect(starciti).toBeDefined();
     expect(starciti?.tradeName).toBe('StarCiti Group');
     expect(starciti?.pan).toBe('BGYPM6861Q');
     expect(starciti?.sacCode).toBe('996601');
 
-    const cityTours = INITIAL_SUPPLIERS.find(s => s.id === 'supplier-city-tours');
+    const cityTours = INITIAL_SUPPLIERS.find(s => s.id === 'a0000000-0000-0000-0000-000000000002');
     expect(cityTours).toBeDefined();
     expect(cityTours?.tradeName).toBe('M/S City Tours & Travels');
+    // Printed in the "Supplier (Invoice Raised By)" block of the VTL invoice
+    expect(cityTours?.contactPerson).toBe('Mr. M. Ratnaraj');
+    expect(cityTours?.email).toBe('ratnaraaj@yahoo.com');
   });
 
   it('validates PAN and GSTIN regex patterns', () => {

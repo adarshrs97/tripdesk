@@ -15,6 +15,7 @@ import {
   SettingsService,
   VocabularyItem,
   DEFAULT_OFFICE_VOCABULARY,
+  OperationalRules,
 } from '../../services/settingsService';
 import {
   Settings,
@@ -32,23 +33,41 @@ interface SettingsManagerProps {
   onOpenSetupWizard?: () => void;
 }
 
+type SettingsTab =
+  | 'modules'
+  | 'suppliers'
+  | 'rules'
+  | 'lists'
+  | 'users'
+  | 'series'
+  | 'taxes'
+  | 'catalogue'
+  | 'tariffs'
+  | 'fuel'
+  | 'compliance'
+  | 'templates'
+  | 'financial'
+  | 'golive';
+
+const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
+  { id: 'golive', label: 'Go-live checklist' },
+  { id: 'modules', label: 'Modules & Plugins' },
+  { id: 'rules', label: 'Rules & Thresholds' },
+  { id: 'lists', label: 'Tags & Vocabulary' },
+  { id: 'suppliers', label: 'Billing Entities' },
+  { id: 'users', label: 'Users & Roles' },
+  { id: 'series', label: 'Series Admin' },
+  { id: 'taxes', label: 'Tax Profiles' },
+  { id: 'catalogue', label: 'Item Catalogue' },
+  { id: 'tariffs', label: 'Tariffs & Pricing' },
+  { id: 'fuel', label: 'Fuel Thresholds' },
+  { id: 'compliance', label: 'Compliance Alerts' },
+  { id: 'templates', label: 'Invoice Templates' },
+  { id: 'financial', label: 'Cost Allocation' },
+];
+
 export const SettingsManager: React.FC<SettingsManagerProps> = ({ onOpenSetupWizard }) => {
-  const [activeTab, setActiveTab] = useState<
-    | 'modules'
-    | 'suppliers'
-    | 'rules'
-    | 'lists'
-    | 'users'
-    | 'series'
-    | 'taxes'
-    | 'catalogue'
-    | 'tariffs'
-    | 'fuel'
-    | 'compliance'
-    | 'templates'
-    | 'financial'
-    | 'golive'
-  >('golive');
+  const [activeTab, setActiveTab] = useState<SettingsTab>('golive');
   const { modules, toggleModule } = useModules();
 
   // Rules State
@@ -65,17 +84,53 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({ onOpenSetupWiz
   ]);
   const [newTagInput, setNewTagInput] = useState('');
 
+  const [rulesSaved, setRulesSaved] = useState<string | null>(null);
+  useEffect(() => {
+    SettingsService.getOperationalRules().then((r) => {
+      setKmGapThreshold(r.kmGapThreshold);
+      setMaxDailyHours(r.maxDailyHours);
+      setRoundingMode(r.roundingMode);
+      setNightBataStartHour(r.nightBataStartBefore);
+      setNightBataCloseHour(r.nightBataCloseAfter);
+      setApprovalGateMode(r.approvalGateMode);
+      setTags(r.routeTags);
+    });
+  }, []);
+
+  const saveRules = async (patch: Partial<OperationalRules> = {}) => {
+    try {
+      await SettingsService.saveOperationalRules({
+        kmGapThreshold,
+        maxDailyHours,
+        roundingMode,
+        nightBataStartBefore: nightBataStartHour,
+        nightBataCloseAfter: nightBataCloseHour,
+        approvalGateMode,
+        routeTags: tags,
+        ...patch,
+      });
+      setRulesSaved('Saved');
+    } catch (e: any) {
+      setRulesSaved(`Not saved: ${e.message}`);
+    }
+    setTimeout(() => setRulesSaved(null), 3000);
+  };
+
   const handleAddTag = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTagInput.trim()) return;
     if (!tags.includes(newTagInput.trim())) {
-      setTags([...tags, newTagInput.trim()]);
+      const next = [...tags, newTagInput.trim()];
+      setTags(next);
+      saveRules({ routeTags: next });
     }
     setNewTagInput('');
   };
 
   const handleRemoveTag = (tagToRemove: string) => {
-    setTags(tags.filter(t => t !== tagToRemove));
+    const next = tags.filter((t) => t !== tagToRemove);
+    setTags(next);
+    saveRules({ routeTags: next });
   };
 
   // Office Vocabulary State (English + Malayalam) - Stored in Database Settings Table with RLS
@@ -125,149 +180,57 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({ onOpenSetupWiz
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 min-w-0 w-full overflow-x-hidden">
       {/* Top Header */}
-      <div className="bg-card border border-line p-5 rounded-xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-heading font-bold text-ink flex items-center gap-2">
-            <Settings className="w-5 h-5 text-brand" />
-            System Settings &amp; Module Registry
-          </h2>
-          <p className="text-xs text-ink-soft mt-1">
-            Admin-controlled configuration. Rules stay in code (tested), while layout, modules, tags, thresholds and permissions are data edited here.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
+      <div className="bg-card border border-line p-5 rounded-xl shadow-xs space-y-4 min-w-0">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xl font-heading font-bold text-ink flex items-center gap-2">
+              <Settings className="w-5 h-5 text-brand shrink-0" />
+              System Settings &amp; Module Registry
+            </h2>
+            <p className="text-xs text-ink-soft mt-1">
+              Admin-controlled configuration. Rules stay in code (tested), while layout, modules, tags, thresholds and permissions are data edited here.
+            </p>
+          </div>
           {onOpenSetupWizard && (
             <button
               type="button"
               onClick={onOpenSetupWizard}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 transition-colors shadow-xs"
+              className="self-start shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 transition-colors shadow-xs"
             >
               <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
               First-Run Setup Wizard
             </button>
           )}
-
-          {/* Tab Buttons */}
-          <div className="flex items-center gap-1.5 p-1 bg-paper border border-line rounded-lg shrink-0 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('golive')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 shrink-0 ${
-              activeTab === 'golive'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'text-amber-800 hover:text-amber-900 bg-amber-50/80 border border-amber-200/80'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Go-live checklist
-          </button>
-          <button
-            onClick={() => setActiveTab('modules')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'modules' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Modules &amp; Plugins
-          </button>
-          <button
-            onClick={() => setActiveTab('rules')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'rules' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Rules &amp; Thresholds
-          </button>
-          <button
-            onClick={() => setActiveTab('lists')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'lists' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Tags &amp; Vocabulary
-          </button>
-          <button
-            onClick={() => setActiveTab('suppliers')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'suppliers' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Billing Entities
-          </button>
-          <button
-            onClick={() => setActiveTab('users')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'users' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Users &amp; Roles
-          </button>
-          <button
-            onClick={() => setActiveTab('series')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'series' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Series Admin
-          </button>
-          <button
-            onClick={() => setActiveTab('taxes')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'taxes' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Tax Profiles
-          </button>
-          <button
-            onClick={() => setActiveTab('catalogue')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'catalogue' ? 'bg-white text-ink shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Item Catalogue
-          </button>
-          <button
-            onClick={() => setActiveTab('tariffs')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'tariffs' ? 'bg-white text-emerald-800 shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Tariffs &amp; Pricing
-          </button>
-          <button
-            onClick={() => setActiveTab('fuel')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'fuel' ? 'bg-white text-amber-800 shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Fuel Thresholds
-          </button>
-          <button
-            onClick={() => setActiveTab('compliance')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'compliance' ? 'bg-white text-amber-800 shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Compliance Alerts
-          </button>
-          <button
-            onClick={() => setActiveTab('templates')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'templates' ? 'bg-white text-indigo-800 shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Invoice Templates
-          </button>
-          <button
-            onClick={() => setActiveTab('financial')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              activeTab === 'financial' ? 'bg-white text-indigo-800 shadow-xs' : 'text-ink-soft hover:text-ink'
-            }`}
-          >
-            Cost Allocation
-          </button>
         </div>
+
+        {/* Tabs wrap onto extra lines instead of pushing past the page edge */}
+        <div role="tablist" aria-label="Settings sections" className="flex flex-wrap gap-1.5 p-1 bg-paper border border-line rounded-lg">
+          {SETTINGS_TABS.map((t) => {
+            const active = activeTab === t.id;
+            const isGoLive = t.id === 'golive';
+            return (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(t.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                  isGoLive
+                    ? active
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-amber-800 hover:text-amber-900 bg-amber-50/80 border border-amber-200/80'
+                    : active
+                    ? 'bg-white text-ink shadow-xs'
+                    : 'text-ink-soft hover:text-ink'
+                }`}
+              >
+                {isGoLive && <Sparkles className="w-3.5 h-3.5" />}
+                {t.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -290,13 +253,13 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({ onOpenSetupWiz
             {modules.map((mod) => (
               <div
                 key={mod.id}
-                className={`bg-card border rounded-xl p-4 flex items-start justify-between gap-4 transition-all ${
+                className={`bg-card border rounded-xl p-4 flex items-start justify-between gap-4 transition-all min-w-0 ${
                   mod.isEnabled ? 'border-line' : 'border-line/60 opacity-60 bg-paper/30'
                 }`}
               >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-heading font-bold text-sm text-ink">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="font-heading font-bold text-sm text-ink break-words">
                       {mod.name}
                     </h4>
                     {mod.isCore ? (
@@ -309,11 +272,11 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({ onOpenSetupWiz
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-ink-soft mt-1 leading-relaxed">
+                  <p className="text-xs text-ink-soft mt-1 leading-relaxed break-words">
                     {mod.description}
                   </p>
                   <div className="text-[11px] text-ink-faint mt-2">
-                    Nav group: <code className="bg-paper px-1 py-0.5 rounded text-ink">{mod.navParent}</code>
+                    Nav group: <code className="bg-paper px-1 py-0.5 rounded text-ink break-all">{mod.navParent}</code>
                   </div>
                 </div>
 
@@ -351,6 +314,12 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({ onOpenSetupWiz
             <p className="text-xs text-ink-soft mt-0.5">
               Admin-configurable rules applied across daily ledger continuity checks, billing calculations, and close gates.
             </p>
+            <div className="mt-3 flex items-center gap-2">
+              <button type="button" onClick={() => saveRules()} className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-brand text-white hover:bg-brand-dark">
+                Save rules
+              </button>
+              {rulesSaved && <span className={`text-xs font-semibold ${rulesSaved === 'Saved' ? 'text-emerald-700' : 'text-red-700'}`}>{rulesSaved}</span>}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -567,7 +536,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({ onOpenSetupWiz
               </div>
             </div>
 
-            <div className="border border-line rounded-xl overflow-hidden bg-white shadow-xs">
+            <div className="border border-line rounded-xl overflow-x-auto bg-white shadow-xs">
               <table className="min-w-full divide-y divide-line text-xs">
                 <thead className="bg-paper text-ink-soft font-semibold uppercase">
                   <tr>

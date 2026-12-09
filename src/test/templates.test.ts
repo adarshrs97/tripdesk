@@ -95,15 +95,17 @@ describe('Milestone 2b: Template Engine & Declarative JSON Templates', () => {
         rows: calculation.rows,
       });
 
-      // Verify visible columns (8 confirmed columns)
+      // Format B columns (requirements 4.4b): vehicle name shown, extras column added, quantity dropped
       const expectedColumnLabels = [
         'Date',
         'Vehicle Type',
+        'Vehicle Name',
         'Total Hours',
         'Total KM',
         'Rate',
         'Additional Hours',
         'Additional KM',
+        'Extras',
         'Amount (₹)',
       ];
       expect(rendered.columns.map((c) => c.label)).toEqual(expectedColumnLabels);
@@ -115,13 +117,20 @@ describe('Milestone 2b: Template Engine & Declarative JSON Templates', () => {
       expect(rendered.rows[0].cells.map((c) => c.formattedText)).toEqual([
         '01/08/2026',
         'Sedan',
+        '-',
         '10:00',
         '82 KM',
         '₹2,415.00',
         '0:00',
         '2 KM',
+        '₹0.00',
         '₹2,445.00',
       ]);
+
+      // Printed layout + auto-generated line description from the paper invoice
+      expect(rendered.layoutData?.layout).toBe('format_b_itemised');
+      expect(rendered.layoutHtml).toContain('City usage of sedan with minimum hours and 82 KM');
+      expect(rendered.layoutHtml).toContain('City usage of sedan with 12:15 hours and minimum KM');
 
       // Check totals
       expect(rendered.totalAmount).toBe(21210);
@@ -180,24 +189,33 @@ describe('Milestone 2b: Template Engine & Declarative JSON Templates', () => {
         outputs: calculation,
         rows: [
           {
-            description: 'Hiring charges for 7-seat AC Car KL01 CP 3284 with Driver for the month of August 2026',
-            amount: calculation.fixedAmount,
+            index: 1,
+            description: 'Supply and maintanance of 7 seat AC car with driver',
+            fixedKm: calculation.fixedKm,
+            usedKm: calculation.totalKmUsed,
+            period: 'From 1st Aug till 31st Aug 2026',
+            workingDays: calculation.contractWorkingDays,
+            extraKm: calculation.extraKm,
+            extraMinutes: calculation.totalExtraMinutes,
+            extraDays: calculation.extraDaysCount,
+            amount: calculation.monthlyFixedAmount,
           },
         ],
       });
 
-      // Verify particulars table has single contract hiring charges row
+      // Service line columns exactly as on the VTL invoice
+      expect(rendered.columns.map((c) => c.label)).toEqual([
+        'SL', 'Description of Service', 'Fixed KM', 'Used KM', 'Period', 'Working days', 'Extra KM', 'Extra Hours', 'Extra Days', 'Fixed Amount @ monthly',
+      ]);
       expect(rendered.rows.length).toBe(1);
-      expect(rendered.rows[0].cells[1].formattedText).toContain('Hiring charges for 7-seat AC Car');
-      expect(rendered.rows[0].cells[2].formattedText).toBe('₹65,000.00');
+      expect(rendered.rows[0].cells[9].formattedText).toBe('₹65,000.00');
 
-      // Verify breakup box contains all active components
+      // Breakup box: all seven rows in the invoice's order
       const breakupLabels = rendered.breakupRows.map((b) => b.label);
-      expect(breakupLabels).toContain('Fixed Charges for 3000 Kms / 30 Days');
-      expect(breakupLabels).toContain('Extra Working Hours (pro-rata)');
-      expect(breakupLabels).toContain('Outstation Night Halt Bata');
-      expect(breakupLabels).toContain('Driver Night Bata');
-      expect(breakupLabels).toContain('Toll & Permit Charges');
+      expect(breakupLabels).toEqual([
+        'Extra Hours', 'Monthly fixed amount', 'Night bata', 'Airport tax', 'Toll & Permit', 'Extra KM', 'Outstation Bata',
+      ]);
+      expect(rendered.layoutData?.layout).toBe('format_a_monthly');
 
       // Total ₹68,662
       expect(rendered.totalAmount).toBe(68662);

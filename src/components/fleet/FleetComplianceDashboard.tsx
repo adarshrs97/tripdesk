@@ -234,6 +234,7 @@ export const FleetComplianceDashboard: React.FC = () => {
         <div className="flex items-center gap-2 w-full md:w-auto">
           {activeTab === 'alerts' && (
             <select
+              aria-label="Filter alerts by severity"
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value as any)}
               className="border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
@@ -540,6 +541,7 @@ export const FleetComplianceDashboard: React.FC = () => {
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">Vehicle *</label>
                 <select
+                  aria-label="Vehicle"
                   value={serviceVehicleId}
                   onChange={(e) => setServiceVehicleId(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-2.5 py-2 font-mono"
@@ -579,6 +581,7 @@ export const FleetComplianceDashboard: React.FC = () => {
                 <div>
                   <label className="block text-gray-700 font-semibold mb-1">Service Type *</label>
                   <select
+                    aria-label="Service type"
                     value={serviceType}
                     onChange={(e) => setServiceType(e.target.value as any)}
                     className="w-full border border-gray-300 rounded-lg px-2.5 py-2"

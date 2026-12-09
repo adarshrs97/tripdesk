@@ -37,7 +37,8 @@ Welcome to StarCiti Fleet Management. This guide walks you through setting up an
 2. **Add Drivers**:
    - Click **+ Add Driver**.
    - Enter Name (e.g., *Hemanth*, *Muhammad Fayaz*, *Asheerkhan*, *Afzal*), Phone, and License Details.
-   - Generate their secure driver mobile portal link (`#driver`).
+   - Give each driver a vehicle (Assigned vehicle / Vehicle driving).
+   - For drivers who will use the phone app: in **Settings → Users**, invite them with role Driver and pick their **Driver record**. When they sign in they see only the driver app.
 
 ---
 

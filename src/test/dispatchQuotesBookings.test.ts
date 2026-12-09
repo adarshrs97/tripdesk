@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+vi.mock('../lib/supabase', async (orig) => ({ ...(await orig<any>()), isSupabaseConfigured: false }));
 import { calculateQuoteBreakdown } from '../engine/dispatch/quoteCalculator';
 import { DispatchService } from '../services/dispatchService';
 import { QuotePricingInput } from '../engine/dispatch/types';
@@ -226,14 +227,16 @@ describe('Milestone 7d - End-to-End Dispatch & Conversion Pipeline', () => {
     expect(dutySlip.slipNumber).toMatch(/^DS-2026-/);
     expect(dutySlip.openingKm).toBe(156000);
 
-    // 6. Issue Final Invoice (on dev machine using isolated TEST series)
-    const invoiceResult = await DispatchService.convertBookingToInvoice(booking.id, 'TEST');
-    expect(invoiceResult.invoiceNumber).toMatch(/^TEST-/);
-    expect(invoiceResult.netPayable).toBe(booking.agreedEstimatedTotal - 1500);
-
-    const completedBooking = await DispatchService.getBookingById(booking.id);
-    expect(completedBooking?.status).toBe('completed');
-    expect(completedBooking?.invoiceId).toBe(invoiceResult.invoiceId);
+    // 6. Billing: the booking gives Quick Invoice the customer and the quote's lines; the issued invoice is linked back
+    const draft = await DispatchService.buildBookingInvoiceDraft(booking.id);
+    expect(draft.customer.name).toBe(booking.customerName);
+    expect(draft.items.length).toBeGreaterThan(0);
+    expect(draft.notes).toContain('Advance received: ₹1,500');
+    await DispatchService.markBookingInvoiced(booking.id, 'inv-test', '108300');
+    const billed = await DispatchService.getBookingById(booking.id);
+    expect(billed?.invoiceId).toBe('inv-test');
+    expect(billed?.status).not.toBe('cancelled');
+    await expect(DispatchService.buildBookingInvoiceDraft(booking.id)).rejects.toThrow(/already invoiced/);
   });
 
   it('strictly rejects saving or sending a quote when rates are unconfigured or grand total is ₹0', async () => {

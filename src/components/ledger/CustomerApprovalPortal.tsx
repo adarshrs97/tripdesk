@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -9,6 +9,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { ledgerService, MonthApprovalStatus } from '../../services/ledgerService';
+import { MastersService } from '../../services/mastersService';
 import { formatMinutesToHM } from '../../engine';
 
 interface CustomerApprovalPortalProps {
@@ -16,10 +17,28 @@ interface CustomerApprovalPortalProps {
 }
 
 export const CustomerApprovalPortal: React.FC<CustomerApprovalPortalProps> = ({ onBackToDesk }) => {
-  const [approval, setApproval] = useState<MonthApprovalStatus>(() =>
-    ledgerService.getApprovalStatus('vtl', '2026-08')
-  );
-  const entries = ledgerService.getEntries('vtl', '2026-08');
+  // Contract and month come from the sign-off link (#approvals?contract=…&month=…&token=…)
+  const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  const contractId = params.get('contract') || 'b0000000-0000-0000-0000-000000000001';
+  const yearMonth = params.get('month') || '2026-08';
+  const [approval, setApproval] = useState<MonthApprovalStatus>(() => ledgerService.getApprovalStatus(contractId, yearMonth));
+  const [entries, setEntries] = useState(() => ledgerService.getEntries(contractId, yearMonth));
+  const [customerName, setCustomerName] = useState('');
+  const [dutyMinutes, setDutyMinutes] = useState(0);
+  const [contractDays, setContractDays] = useState(0);
+  useEffect(() => {
+    ledgerService.fetchEntriesFromDb(contractId, yearMonth).then(setEntries);
+    MastersService.getContractById(contractId).then(async (c) => {
+      if (!c) return;
+      const cust = await MastersService.getCustomerById(c.customerId);
+      setCustomerName(cust?.name || c.agreementNo);
+      const term = await MastersService.getTermsForDate(contractId, `${yearMonth}-01`);
+      const rc = MastersService.getRateCardSync(contractId);
+      setDutyMinutes((term?.includedHoursPerDay ?? rc?.includedHours ?? Number(c.pricingParams?.included_hours ?? 0)) * 60);
+      setContractDays(term?.workingDays ?? 0);
+    });
+  }, [contractId, yearMonth]);
+  const monthName = new Date(`${yearMonth}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
   // Form states - start strictly empty per security requirement
   const [coordinatorName, setCoordinatorName] = useState('');
@@ -32,8 +51,8 @@ export const CustomerApprovalPortal: React.FC<CustomerApprovalPortalProps> = ({ 
     setIsSubmitting(true);
     setTimeout(() => {
       const updated = ledgerService.approveMonth(
-        'vtl',
-        '2026-08',
+        contractId,
+        yearMonth,
         coordinatorName,
         coordinatorDesignation,
         notes
@@ -51,7 +70,7 @@ export const CustomerApprovalPortal: React.FC<CustomerApprovalPortalProps> = ({ 
   const totalExtraMins = entries.reduce((sum, e) => {
     if (e.dayStatus === 'RUN' || e.dayStatus === 'SUBSTITUTE') {
       const dur = e.durationMinutes || 0;
-      return sum + Math.max(0, dur - 12 * 60);
+      return sum + (dutyMinutes > 0 ? Math.max(0, dur - dutyMinutes) : 0);
     }
     return sum;
   }, 0);
@@ -85,10 +104,10 @@ export const CustomerApprovalPortal: React.FC<CustomerApprovalPortalProps> = ({ 
             </h1>
             <p className="text-xs text-gray-600 mt-0.5 flex items-center gap-2">
               <Building2 className="w-3.5 h-3.5 text-gray-400" />
-              <span>Customer: <strong>M/S Vindhya Telelinks Ltd</strong></span>
+              <span>Customer: <strong>{customerName}</strong></span>
               <span>•</span>
               <Calendar className="w-3.5 h-3.5 text-gray-400" />
-              <span>Billing Period: <strong>August 2026</strong></span>
+              <span>Billing Period: <strong>{monthName}</strong></span>
             </p>
           </div>
 
@@ -111,7 +130,7 @@ export const CustomerApprovalPortal: React.FC<CustomerApprovalPortalProps> = ({ 
           <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs">
             <span className="text-[10px] text-gray-400 uppercase font-bold tracking-wider block">Contract Working Days</span>
             <span className="text-xl font-bold font-display text-gray-900 mt-1 block">
-              {runDays} <span className="text-xs text-gray-400 font-normal">/ 30 Days</span>
+              {runDays} <span className="text-xs text-gray-400 font-normal">{contractDays ? `/ ${contractDays} days` : 'days'}</span>
             </span>
           </div>
 
@@ -131,8 +150,8 @@ export const CustomerApprovalPortal: React.FC<CustomerApprovalPortalProps> = ({ 
 
           <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs">
             <span className="text-[10px] text-gray-400 uppercase font-bold tracking-wider block">Vehicle & Driver</span>
-            <span className="text-xs font-bold text-gray-900 mt-1 block font-mono">KL01 CP 3284</span>
-            <span className="text-[11px] text-gray-500 block">Sujith Kumar S</span>
+            <span className="text-xs font-bold text-gray-900 mt-1 block font-mono">{entries.find((e) => e.vehiclePlate)?.vehiclePlate || "—"}</span>
+            <span className="text-[11px] text-gray-500 block">{entries.find((e) => e.driverName)?.driverName || ''}</span>
           </div>
         </div>
 

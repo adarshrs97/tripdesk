@@ -41,7 +41,6 @@ export const INITIAL_MODULES: ModuleManifest[] = [
     navLabel: 'Daily Ledger',
     viewId: 'ledger',
     iconName: 'BookOpen',
-    badge: 'Aug 26',
   },
   {
     id: 'core-billing-invoices',
@@ -54,7 +53,18 @@ export const INITIAL_MODULES: ModuleManifest[] = [
     navLabel: 'Invoices',
     viewId: 'invoices',
     iconName: 'Receipt',
-    badge: '2 Due',
+  },
+  {
+    id: 'core-receivables',
+    name: 'Receivables & Payments',
+    description: 'Outstanding invoices, payment and TDS recording, credit/debit notes, reminders and customer statements.',
+    category: 'core',
+    isCore: true,
+    isEnabled: true,
+    navParent: 'invoices',
+    navLabel: 'Receivables & Payments',
+    viewId: 'receivables',
+    iconName: 'Wallet',
   },
   {
     id: 'core-template-builder',

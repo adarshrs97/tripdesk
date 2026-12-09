@@ -71,6 +71,10 @@ export function calculateQuoteBreakdown(input: QuotePricingInput): QuoteCalculat
   const extraHours = Math.max(0, input.estimatedHours - totalBaseHours);
   const extraHoursAmount = extraHours * input.extraHourRate;
 
+  // Daily minimum (tour packages / vehicle hire): the vehicle charge is never less than minimum × days
+  const vehicleCharge = totalBaseAmount + extraKmAmount + extraHoursAmount;
+  const minimumTopUp = input.minDailyAmount && input.minDailyAmount > 0 ? Math.max(0, input.minDailyAmount * days - vehicleCharge) : 0;
+
   // Driver Bata
   const driverBataAmount = input.driverBataPerDay * days;
   const nightBataAmount = input.driverNightBataPerNight * (input.nightStayCount || 0);
@@ -78,9 +82,13 @@ export function calculateQuoteBreakdown(input: QuotePricingInput): QuoteCalculat
   // Tolls & Permits
   const tollParkingAmount = input.tollParkingEstimate || 0;
   const permitAmount = input.permitEstimate || 0;
+  // Stay, food and activity lines from the Quote Builder (§4.1a)
+  const addOnsAmount = Math.max(0, input.addOnsAmount || 0);
 
   // Subtotal before tax
   const subtotal =
+    addOnsAmount +
+    minimumTopUp +
     totalBaseAmount +
     extraKmAmount +
     extraHoursAmount +
@@ -113,9 +121,16 @@ export function calculateQuoteBreakdown(input: QuotePricingInput): QuoteCalculat
     nightBataAmount,
     tollParkingAmount,
     permitAmount,
+    addOnsAmount,
+    minimumTopUp,
     subtotal,
     taxRatePercent: input.taxRatePercent,
     taxAmount,
     grandTotal,
   };
+}
+
+/** Total of the activity lines (name, date, people × rate per person). */
+export function activitiesTotal(lines: Array<{ people: number; ratePerPerson: number }> = []): number {
+  return lines.reduce((sum, l) => sum + Math.max(0, Number(l.people) || 0) * Math.max(0, Number(l.ratePerPerson) || 0), 0);
 }

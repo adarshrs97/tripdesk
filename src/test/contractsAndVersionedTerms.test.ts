@@ -1,4 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { vi } from 'vitest';
+
+// These tests exercise the in-app (offline) master-data path; saving through the browser client
+// needs a signed-in user, which a test run does not have.
+vi.mock('../lib/supabase', async (orig) => ({ ...(await orig<any>()), isSupabaseConfigured: false }));
 import {
   calculateMonthlyFixedInvoice,
   calculateFormat1Invoice,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DollarSign,
   CheckCircle2,
@@ -14,11 +14,14 @@ import { WhatsAppReminderModal } from './WhatsAppReminderModal';
 import { CustomerStatementModal } from './CustomerStatementModal';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { printStoredInvoice } from '../../lib/printInvoice';
+import { InfoTip } from '../help/InfoTip';
 
 interface InvoiceRowItem {
   id: string;
   invoiceNumber: string;
   customerId: string;
+  oneTime?: boolean;
   customerName: string;
   customerPhone?: string | null;
   customerPan?: string | null;
@@ -36,50 +39,73 @@ interface InvoiceRowItem {
   daysOverdue: number;
 }
 
-const SEED_INVOICES: InvoiceRowItem[] = [
-  {
-    id: 'inv-vtl-aug-2026',
-    invoiceNumber: '108191',
-    customerId: 'b0000000-0000-0000-0000-000000000001',
-    customerName: 'M/s Vindhya Telelinks Limited',
-    customerPhone: '+91 9846012345',
-    customerPan: 'AAACV7757J',
-    defaultTdsRate: 2.0,
-    supplierName: 'M/S City Tours & Travels',
-    issueDate: '2026-08-31',
-    dueDate: '2026-09-30',
-    totalAmount: 68662,
-    totalPaid: 0,
-    totalTds: 0,
-    creditNotes: 0,
-    debitNotes: 0,
-    outstandingBalance: 68662,
-    status: 'locked',
-    daysOverdue: 0,
-  },
-  {
-    id: 'inv-school-aug-2026',
-    invoiceNumber: '106563',
-    customerId: 'b0000000-0000-0000-0000-000000000002',
-    customerName: 'Loyola School Trivandrum',
-    customerPhone: '+91 9447012345',
-    supplierName: 'StarCiti Group',
-    issueDate: '2026-08-31',
-    dueDate: '2026-09-15',
-    totalAmount: 21210,
-    totalPaid: 10000,
-    totalTds: 0,
-    creditNotes: 0,
-    debitNotes: 0,
-    outstandingBalance: 11210,
-    status: 'part_paid',
-    daysOverdue: 0,
-  },
-];
+/**
+ * Receivables come from the issued invoices, payments and credit/debit notes in the database
+ * (previously two made-up invoices, including a "Loyola School" customer that doesn't exist).
+ */
+async function loadReceivables(): Promise<InvoiceRowItem[]> {
+  if (!isSupabaseConfigured) return [];
+  const [inv, pay, notes, cust, sup] = await Promise.all([
+    supabase.from('invoices').select('id, invoice_number, customer_id, supplier_id, issue_date, due_date, total_amount, status, bill_to:snapshot_json->customer').order('issue_date', { ascending: false }),
+    supabase.from('payments').select('invoice_id, amount_received, tds_deducted'),
+    supabase.from('credit_debit_notes').select('original_invoice_id, note_type, amount, status'),
+    supabase.from('customers').select('id, name, phone, pan, default_tds_rate'),
+    supabase.from('supplier_profiles').select('id, trade_name'),
+  ]);
+  if (inv.error) throw new Error(inv.error.message);
+  const today = new Date().toISOString().slice(0, 10);
+  return (inv.data || []).map((i: any) => {
+    const paid = (pay.data || []).filter((p: any) => p.invoice_id === i.id);
+    const totalPaid = paid.reduce((s: number, p: any) => s + Number(p.amount_received || 0), 0);
+    const totalTds = paid.reduce((s: number, p: any) => s + Number(p.tds_deducted || 0), 0);
+    const myNotes = (notes.data || []).filter((n: any) => n.original_invoice_id === i.id && n.status !== 'cancelled');
+    const creditNotes = myNotes.filter((n: any) => n.note_type === 'credit').reduce((s: number, n: any) => s + Number(n.amount || 0), 0);
+    const debitNotes = myNotes.filter((n: any) => n.note_type === 'debit').reduce((s: number, n: any) => s + Number(n.amount || 0), 0);
+    const total = Number(i.total_amount || 0);
+    const outstanding = i.status === 'cancelled' ? 0 : Math.max(0, Math.round((total + debitNotes - creditNotes - totalPaid - totalTds) * 100) / 100);
+    const daysOverdue = i.due_date && outstanding > 0 ? Math.max(0, Math.round((Date.parse(today) - Date.parse(i.due_date)) / 86400000)) : 0;
+    const c = (cust.data || []).find((x: any) => x.id === i.customer_id);
+    const status: InvoiceRowItem['status'] =
+      i.status === 'cancelled' ? 'cancelled' : outstanding <= 0 ? 'paid' : totalPaid + totalTds > 0 ? 'part_paid' : daysOverdue > 0 ? 'overdue' : 'issued';
+    return {
+      id: i.id,
+      invoiceNumber: i.invoice_number,
+      // One-time (unsaved) customers have no customer record: their details live in the invoice copy
+      customerId: i.customer_id || `oneoff:${(i.bill_to?.name || i.id).toLowerCase()}`,
+      oneTime: !i.customer_id,
+      customerName: c?.name || i.bill_to?.name || 'Customer',
+      customerPhone: c?.phone || i.bill_to?.phone || null,
+      customerPan: c?.pan || i.bill_to?.pan || null,
+      defaultTdsRate: c?.default_tds_rate ?? null,
+      supplierName: (sup.data || []).find((x: any) => x.id === i.supplier_id)?.trade_name || '',
+      issueDate: i.issue_date,
+      dueDate: i.due_date,
+      totalAmount: total,
+      totalPaid,
+      totalTds,
+      creditNotes,
+      debitNotes,
+      outstandingBalance: outstanding,
+      status,
+      daysOverdue,
+    };
+  });
+}
 
 export const ReceivablesDashboard: React.FC = () => {
   const { currentUser } = useAuth();
-  const [invoices, setInvoices] = useState<InvoiceRowItem[]>(SEED_INVOICES);
+  const [invoices, setInvoices] = useState<InvoiceRowItem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const reload = () =>
+    loadReceivables()
+      .then((list) => {
+        setInvoices(list);
+        setLoadError(null);
+      })
+      .catch((e) => setLoadError(e.message));
+  useEffect(() => {
+    reload();
+  }, []);
   const [activeTab, setActiveTab] = useState<'invoices' | 'customers'>('invoices');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -317,6 +343,7 @@ export const ReceivablesDashboard: React.FC = () => {
           </div>
 
           <select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
@@ -331,9 +358,13 @@ export const ReceivablesDashboard: React.FC = () => {
       </div>
 
       {/* Main Table: Invoices */}
+      {loadError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">Couldn't load invoices: {loadError}</div>
+      )}
+
       {activeTab === 'invoices' && (
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" data-guide-step="recv-table" data-guide-title="Invoices and balances" data-guide-text="Each issued invoice with what is still owed. Use the printer button for the PDF, Record Payment for receipts, and CN/DN for corrections.">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-gray-50 text-[10px] font-bold text-gray-500 uppercase tracking-wider border-b border-gray-100">
@@ -341,8 +372,8 @@ export const ReceivablesDashboard: React.FC = () => {
                   <th className="py-3 px-4">Customer</th>
                   <th className="py-3 px-4">Dates</th>
                   <th className="py-3 px-4 text-right">Billed</th>
-                  <th className="py-3 px-4 text-right">Paid + TDS</th>
-                  <th className="py-3 px-4 text-right">Balance Due</th>
+                  <th className="py-3 px-4 text-right">Paid + TDS<InfoTip term="tds" /></th>
+                  <th className="py-3 px-4 text-right">Balance Due<InfoTip term="creditDebitNote" label="About balance due and credit notes" /></th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -379,6 +410,14 @@ export const ReceivablesDashboard: React.FC = () => {
                     <td className="py-3.5 px-4 text-right">
                       {inv.status !== 'cancelled' ? (
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => printStoredInvoice(inv.id).catch((err) => alert('Could not open invoice: ' + err.message))}
+                            className="p-1 text-gray-800 hover:bg-gray-100 rounded-lg border border-gray-300 cursor-pointer"
+                            title="View / download PDF (printed from the locked invoice)"
+                            aria-label={`View or download PDF of invoice ${inv.invoiceNumber}`}
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
                           {inv.outstandingBalance > 0 && (
                             <button
                               onClick={() => setSelectedInvoiceForPayment(inv)}
@@ -427,67 +466,35 @@ export const ReceivablesDashboard: React.FC = () => {
       {/* Customers Tab: Statements */}
       {activeTab === 'customers' && (
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+          {invoices.length === 0 && <p className="text-xs text-gray-500">No invoices issued yet.</p>}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-3">
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-bold text-gray-900 text-sm">M/s Vindhya Telelinks Limited</h3>
-                  <p className="text-[11px] text-gray-500">Corporate Long-term Contract Car Client</p>
+            {[...new Map(invoices.map((i) => [i.customerId, i])).values()].map((first) => {
+              const mine = invoices.filter((i) => i.customerId === first.customerId);
+              const outstanding = mine.reduce((s, i) => s + i.outstandingBalance, 0);
+              return (
+                <div key={first.customerId} className="bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h3 className="font-bold text-gray-900 text-sm">{first.customerName}</h3>
+                      <p className="text-[11px] text-gray-600">{mine.length} invoice(s){first.oneTime ? ' · one-time customer (not in customer list)' : ''}</p>
+                    </div>
+                  </div>
+                  <div className="flex justify-between text-xs text-gray-600 border-t border-gray-200 pt-2">
+                    <span>Outstanding balance:</span>
+                    <span className={`font-mono font-bold ${outstanding > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
+                      ₹{outstanding.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  {!first.oneTime && <button
+                    onClick={() => setSelectedCustomerForStatement({ id: first.customerId, name: first.customerName, phone: first.customerPhone || undefined })}
+                    className="w-full flex items-center justify-center gap-1.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-xs"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>View &amp; print account statement</span>
+                  </button>}
                 </div>
-                <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-[10px]">
-                  Active
-                </span>
-              </div>
-              <div className="flex justify-between text-xs text-gray-600 border-t border-gray-200 pt-2">
-                <span>Outstanding Balance:</span>
-                <span className="font-mono font-bold text-red-700">₹68,662.00</span>
-              </div>
-              <button
-                onClick={() =>
-                  setSelectedCustomerForStatement({
-                    id: 'b0000000-0000-0000-0000-000000000001',
-                    name: 'M/s Vindhya Telelinks Limited',
-                    phone: '+91 9846012345',
-                    email: 'admin@vindhyatelelinks.com',
-                    gstin: '32AAACV7757J2Z0',
-                  })
-                }
-                className="w-full flex items-center justify-center gap-1.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-xs"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>View & Print Account Statement</span>
-              </button>
-            </div>
-
-            <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-3">
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-bold text-gray-900 text-sm">Loyola School Trivandrum</h3>
-                  <p className="text-[11px] text-gray-500">Educational Institution Contract</p>
-                </div>
-                <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-[10px]">
-                  Active
-                </span>
-              </div>
-              <div className="flex justify-between text-xs text-gray-600 border-t border-gray-200 pt-2">
-                <span>Outstanding Balance:</span>
-                <span className="font-mono font-bold text-red-700">₹11,210.00</span>
-              </div>
-              <button
-                onClick={() =>
-                  setSelectedCustomerForStatement({
-                    id: 'b0000000-0000-0000-0000-000000000002',
-                    name: 'Loyola School Trivandrum',
-                    phone: '+91 9447012345',
-                    email: 'accounts@loyolatvm.edu.in',
-                  })
-                }
-                className="w-full flex items-center justify-center gap-1.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-xs"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>View & Print Account Statement</span>
-              </button>
-            </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -498,19 +505,8 @@ export const ReceivablesDashboard: React.FC = () => {
           invoice={selectedInvoiceForPayment}
           onClose={() => setSelectedInvoiceForPayment(null)}
           onPaymentRecorded={() => {
-            // Refresh invoice status locally
-            setInvoices((prev) =>
-              prev.map((i) =>
-                i.id === selectedInvoiceForPayment.id
-                  ? {
-                      ...i,
-                      totalPaid: selectedInvoiceForPayment.outstandingBalance,
-                      outstandingBalance: 0,
-                      status: 'paid',
-                    }
-                  : i
-              )
-            );
+            // Re-read from the database so part payments and TDS show correctly
+            reload();
           }}
         />
       )}
@@ -520,7 +516,7 @@ export const ReceivablesDashboard: React.FC = () => {
           invoice={selectedInvoiceForNote}
           onClose={() => setSelectedInvoiceForNote(null)}
           onNoteCreated={() => {
-            // Note created
+            reload();
           }}
         />
       )}

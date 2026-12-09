@@ -39,3 +39,10 @@ Thumbs.db
 *.ntvs*
 *.njsproj
 *.sln
+out/invoices/
+
+# Local DB dumps, agent settings and plan scratch
+backups/*.dump
+backups/*.tsv
+.claude/settings.local.json
+.superpowers/

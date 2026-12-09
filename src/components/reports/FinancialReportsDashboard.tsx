@@ -23,7 +23,12 @@ import { ComprehensiveReportData, exportComprehensiveReportToExcel, generatePrin
 import { AccountsService } from '../../services/accountsService';
 
 export const FinancialReportsDashboard: React.FC = () => {
-  const [selectedMonth, setSelectedMonth] = useState<string>('2026-08');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [activeTab, setActiveTab] = useState<'pnl' | 'contracts' | 'receivables' | 'utilisation'>('pnl');
   const [reportData, setReportData] = useState<ComprehensiveReportData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -76,7 +81,8 @@ export const FinancialReportsDashboard: React.FC = () => {
   const incompleteVehicleCount = reportData?.vehiclePnL.filter((v) => !v.isComplete).length || 0;
   const completeVehicles = reportData?.vehiclePnL.filter((v) => v.isComplete) || [];
   const totalVerifiedProfit = completeVehicles.reduce((acc, v) => acc + (v.profit || 0), 0);
-  const totalInvoicedRevenue = reportData?.vehiclePnL.reduce((acc, v) => acc + (v.revenue || 0), 0) || 0;
+  // Revenue = invoices billed for the month (the per-vehicle split needs ledger KM, which may be missing)
+  const totalInvoicedRevenue = reportData?.contractMargins.reduce((acc: number, c: any) => acc + (Number(c.revenue) || 0), 0) || 0;
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -96,15 +102,13 @@ export const FinancialReportsDashboard: React.FC = () => {
           {/* Month Selector */}
           <div className="flex items-center gap-2 bg-white border border-gray-300 rounded-lg px-3 py-1.5 shadow-sm text-sm">
             <Calendar className="w-4 h-4 text-gray-500" />
-            <select
+            <input
+              type="month"
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
               className="bg-transparent font-medium text-gray-800 outline-none"
-            >
-              <option value="2026-08">August 2026 (Live VTL)</option>
-              <option value="2026-07">July 2026</option>
-              <option value="2026-09">September 2026</option>
-            </select>
+              aria-label="Report month"
+            />
           </div>
 
           {/* Export Buttons */}
@@ -133,7 +137,9 @@ export const FinancialReportsDashboard: React.FC = () => {
             <DollarSign className="w-4 h-4 text-blue-500" />
           </div>
           <div className="text-2xl font-bold text-gray-900 mt-2">₹{totalInvoicedRevenue.toLocaleString('en-IN')}</div>
-          <div className="text-xs text-gray-500 mt-1">August 2026 locked invoices</div>
+          <div className="text-xs text-gray-500 mt-1">
+            Invoices for {new Date(`${selectedMonth}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+          </div>
         </div>
 
         <div className="bg-white border rounded-xl p-4 shadow-sm">

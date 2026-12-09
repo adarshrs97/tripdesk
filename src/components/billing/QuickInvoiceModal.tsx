@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Send,
   Building,
-  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSuppliers } from '../../context/SupplierContext';
@@ -19,10 +18,16 @@ import { TaxService } from '../../services/taxService';
 import { CatalogueService } from '../../services/catalogueService';
 import { InvoiceService } from '../../services/invoiceService';
 import { inrWords } from '../../engine';
+import { printStoredInvoice } from '../../lib/printInvoice';
+import type { BookingInvoiceDraft } from '../../services/dispatchService';
 
 interface QuickInvoiceModalProps {
   onClose: () => void;
   onInvoiceCreated?: (invoiceId: string) => void;
+  /** Filled in from a booking: customer, lines and notes. */
+  prefill?: BookingInvoiceDraft;
+  /** Called once the invoice is issued, with its id and number. */
+  onIssued?: (invoiceId: string, invoiceNumber: string) => void;
 }
 
 export type InvoiceType =
@@ -39,6 +44,8 @@ export type InvoiceType =
 export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
   onClose,
   onInvoiceCreated,
+  prefill,
+  onIssued,
 }) => {
   const { currentUser } = useAuth();
   const { suppliers, activeSupplier } = useSuppliers();
@@ -52,22 +59,44 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
   const [invoiceType, setInvoiceType] = useState<InvoiceType>('tax_invoice');
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>(activeSupplier.id);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
-  const [isNewCustomer, setIsNewCustomer] = useState(false);
-  const [newCustName, setNewCustName] = useState('');
-  const [newCustPhone, setNewCustPhone] = useState('');
-  const [newCustEmail, setNewCustEmail] = useState('');
+  // Who is billed: a one-time customer (kept only on this invoice, not added to the customer list),
+  // an existing customer, or a new customer that is also saved to the customer list.
+  const [customerMode, setCustomerMode] = useState<'onetime' | 'existing' | 'save'>('onetime');
+  const isNewCustomer = customerMode !== 'existing';
+  const [issued, setIssued] = useState<{ id: string; number: string; total: number } | null>(null);
+  const [newCustName, setNewCustName] = useState(prefill?.customer.name || '');
+  const [newCustPhone, setNewCustPhone] = useState(prefill?.customer.phone || '');
+  const [newCustEmail, setNewCustEmail] = useState(prefill?.customer.email || '');
   const [newCustAddress, setNewCustAddress] = useState('');
   const [newCustGstin, setNewCustGstin] = useState('');
   const [newCustPan, setNewCustPan] = useState('');
 
-  const [issueDate, setIssueDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
-  );
+  // Local calendar date (toISOString() is UTC, which dated invoices a day early before 5:30 am IST)
+  const [issueDate, setIssueDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const [dueTermsDays, setDueTermsDays] = useState<number>(30);
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(prefill?.notes || '');
 
   // Free-form Line Items
-  const [lineItems, setLineItems] = useState<AdHocLineItem[]>([
+  const [lineItems, setLineItems] = useState<AdHocLineItem[]>(() =>
+    prefill
+      ? prefill.items.map((it, i) => ({
+          id: `line-${i + 1}`,
+          description: it.description,
+          quantity: it.quantity,
+          unit: it.unit as AdHocLineItem['unit'],
+          rate: it.rate,
+          discountAmount: 0,
+          discountType: 'flat' as const,
+          taxProfileId: '',
+          sacHsn: '996601',
+          lineTotal: it.quantity * it.rate,
+          taxAmount: 0,
+          netTotal: it.quantity * it.rate,
+        }))
+      : [
     {
       id: 'line-1',
       description: 'Airport Transfer (Trivandrum TRV)',
@@ -82,7 +111,8 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
       taxAmount: 0,
       netTotal: 1200,
     },
-  ]);
+  ]
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -98,6 +128,18 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
       setCustomers(custList);
       setTaxProfiles(taxes);
       setCatalogueItems(cat);
+      // A taxed quote: apply the matching tax profile to every line so the invoice matches the quote total
+      if (prefill && prefill.taxRatePercent > 0) {
+        const p = taxes.find((t) => t.isActive && t.ratePercent === prefill.taxRatePercent);
+        if (p) {
+          setLineItems((prev) =>
+            prev.map((l) => {
+              const tax = Math.round(l.lineTotal * (p.ratePercent / 100) * 100) / 100;
+              return { ...l, taxProfileId: p.id, taxAmount: tax, netTotal: l.lineTotal + tax };
+            })
+          );
+        }
+      }
 
       if (custList.length > 0 && !selectedCustomerId) {
         setSelectedCustomerId(custList[0].id);
@@ -206,20 +248,28 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
       setStatusMsg(null);
 
       // 1. Resolve or create customer
-      let customerId = selectedCustomerId;
+      let customerId: string | null = selectedCustomerId;
+      if (!isNewCustomer && !customerId) throw new Error('Choose a customer, or bill a one-time customer.');
+      const gstin = newCustGstin.trim().toUpperCase();
+      const pan = newCustPan.trim().toUpperCase();
+      if (isNewCustomer) {
+        if (!newCustName.trim()) throw new Error('Enter the name of the person or company being billed.');
+        if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new Error('GSTIN is not valid. It must be 15 characters, e.g. 32AAACV7757J2Z0.');
+        if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new Error('PAN is not valid. It must be 10 characters, e.g. AAACV7757J.');
+      }
       let customerObj: any = customers.find((c) => c.id === selectedCustomerId);
 
-      if (isNewCustomer) {
-        if (!newCustName.trim()) {
-          throw new Error('Please provide customer name.');
-        }
+      if (customerMode === 'onetime') {
+        customerId = null; // not added to the customer list; details are stored on the invoice only
+        customerObj = undefined;
+      } else if (customerMode === 'save') {
         const created = await MastersService.createCustomer({
           name: newCustName.trim(),
           phone: newCustPhone.trim() || null,
           email: newCustEmail.trim() || null,
           billingAddress: newCustAddress.trim() || 'Trivandrum, Kerala',
-          gstin: newCustGstin.trim() || null,
-          pan: newCustPan.trim() || null,
+          gstin: gstin || null,
+          pan: pan || null,
           customerType: 'individual',
           paymentTermsDays: dueTermsDays,
           defaultSupplierId: selectedSupplierId,
@@ -239,8 +289,9 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
           phone: customerObj?.phone || newCustPhone,
           email: customerObj?.email || newCustEmail,
           billingAddress: customerObj?.billingAddress || newCustAddress,
-          gstin: customerObj?.gstin || newCustGstin,
-          pan: customerObj?.pan || newCustPan,
+          gstin: customerObj?.gstin || gstin,
+          pan: customerObj?.pan || pan,
+          oneTime: customerMode === 'onetime',
         },
         supplier: {
           id: supplierObj.id,
@@ -280,24 +331,23 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
         periodTo: issueDate,
         totalAmount: grandTotal,
         snapshotJson: snapshotJson as any,
-        templateId: invoiceType === 'tax_invoice' ? 'format1_package_school' : 'format2_fixed_vtl_2026',
+        // Quick invoices print from their own line items (see invoiceHtml.buildQuickInvoiceHtml)
+        templateId: `quick_${invoiceType}`,
         templateVersion: 1,
+        issueDate,
+        dueDate: (() => {
+          const d = new Date(`${issueDate}T00:00:00Z`);
+          d.setUTCDate(d.getUTCDate() + (Number(dueTermsDays) || 0));
+          return d.toISOString().slice(0, 10);
+        })(),
         issuedBy: currentUser?.name || 'Admin',
         adminOverrideReason: `Ad-hoc ${invoiceType.toUpperCase()} issued for ${customerObj?.name || newCustName}`,
       });
 
-      setStatusMsg({
-        type: 'success',
-        text: `Invoice #${issueRes.invoiceNumber} issued and locked successfully!`,
-      });
-
-      if (onInvoiceCreated) {
-        onInvoiceCreated(issueRes.invoiceId);
-      }
-
-      setTimeout(() => {
-        onClose();
-      }, 1200);
+      // Stay open so the PDF can be downloaded straight away
+      setIssued({ id: issueRes.invoiceId, number: issueRes.invoiceNumber, total: grandTotal });
+      onIssued?.(issueRes.invoiceId, issueRes.invoiceNumber);
+      setStatusMsg(null);
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err.message || 'Failed to issue invoice.' });
     } finally {
@@ -328,6 +378,42 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
             ✕
           </button>
         </div>
+
+        {issued && (
+          <div className="p-4 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-xs space-y-3" role="status">
+            <div className="flex items-center gap-2 font-bold text-sm">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+              Invoice {issued.number} issued and locked · ₹{issued.total.toLocaleString('en-IN')}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => printStoredInvoice(issued.id).catch((e) => setStatusMsg({ type: 'error', text: e.message }))}
+                className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
+              >
+                Download PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onInvoiceCreated?.(issued.id);
+                  onClose();
+                }}
+                className="px-3 py-1.5 rounded-lg border border-emerald-400 bg-white font-semibold"
+              >
+                Open in Receivables
+              </button>
+              <button
+                type="button"
+                onClick={() => setIssued(null)}
+                className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-semibold text-gray-800"
+              >
+                Create another
+              </button>
+            </div>
+            <p className="text-[11px]">“Download PDF” opens the print dialog: choose “Save as PDF”.</p>
+          </div>
+        )}
 
         {statusMsg && (
           <div
@@ -414,18 +500,36 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
                 <Building className="w-3.5 h-3.5 text-gray-500" />
                 Customer / Billed To
               </span>
-              <button
-                type="button"
-                onClick={() => setIsNewCustomer(!isNewCustomer)}
-                className="text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1 text-xs cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>{isNewCustomer ? 'Select Existing Customer' : '+ Add New Customer Inline'}</span>
-              </button>
+              <div role="radiogroup" aria-label="Who is billed" className="flex flex-wrap gap-1 bg-white border border-gray-300 rounded-lg p-0.5">
+                {([
+                  ['onetime', 'One-time customer'],
+                  ['existing', 'Existing customer'],
+                  ['save', 'New + save to list'],
+                ] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={customerMode === mode}
+                    onClick={() => setCustomerMode(mode)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold ${customerMode === mode ? 'bg-emerald-700 text-white' : 'text-gray-800 hover:bg-gray-100'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
+            <p className="text-[11px] text-gray-700">
+              {customerMode === 'onetime'
+                ? 'Billed on this invoice only. Not added to the customer list, contracts or the trip ledger.'
+                : customerMode === 'save'
+                ? 'Also saved to the customer list so you can pick them next time.'
+                : 'Pick someone already in the customer list.'}
+            </p>
             {!isNewCustomer ? (
               <select
+                aria-label="Customer"
                 value={selectedCustomerId}
                 onChange={(e) => setSelectedCustomerId(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-semibold bg-white"
@@ -693,7 +797,7 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !!issued}
               className="flex items-center gap-1.5 px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-semibold shadow-xs cursor-pointer disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />

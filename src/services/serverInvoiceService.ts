@@ -77,8 +77,8 @@ export class ServerInvoiceService {
 
       // Generate server-side PDF and comparison screenshot via Playwright
       const invoiceNumber = out.invoice_number;
-      const pdfPath = `public/invoices/Invoice_${invoiceNumber}.pdf`;
-      const screenshotPath = `public/invoices/Invoice_${invoiceNumber}.png`;
+      const pdfPath = `out/invoices/Invoice_${invoiceNumber}.pdf`;
+      const screenshotPath = `out/invoices/Invoice_${invoiceNumber}.png`;
 
       try {
         await generateInvoicePdf(params.snapshotJson, {

@@ -3,13 +3,15 @@ import { ViewId } from '../../types';
 import { useSuppliers } from '../../context/SupplierContext';
 import { useAuth } from '../../context/AuthContext';
 import { APP_VERSION } from '../../config/version';
+import { NotificationBell } from './NotificationBell';
+import { useHelp } from '../../help/HelpContext';
 import {
   Building2,
-  Bell,
   Search,
   Plus,
   Calendar,
   AlertTriangle,
+  HelpCircle,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -17,12 +19,14 @@ interface HeaderProps {
   onOpenQuickLog?: () => void;
   onOpenMonthClose?: () => void;
   onOpenCommandPalette: () => void;
+  onNavigate?: (view: ViewId) => void;
 }
 
 const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Operational Dashboard', subtitle: 'Real-time overview of fleet, contracts, dues & action items' },
   ledger: { title: 'Daily Trip Ledger', subtitle: 'Office calendar grid & mobile driver log reconciliation' },
   invoices: { title: 'Invoices & Billing', subtitle: 'Template-driven monthly contracts & package billing' },
+  receivables: { title: 'Receivables & Payments', subtitle: 'Outstanding invoices, payments, TDS, credit notes and statements' },
   customers: { title: 'Customers & Contracts', subtitle: 'Directory of institutional, school and corporate clients' },
   enquiries: { title: 'Customer Enquiries', subtitle: 'Lead capture and incoming charter requests' },
   quotes: { title: 'Quote Builder', subtitle: 'Instant multi-tier pricing with live document preview' },
@@ -46,10 +50,10 @@ export const Header: React.FC<HeaderProps> = ({
   currentView,
   onOpenQuickLog,
   onOpenMonthClose,
-  onOpenCommandPalette,
-}) => {
+  onOpenCommandPalette, onNavigate }) => {
   const { suppliers, activeSupplier, setActiveSupplierId } = useSuppliers();
   const { currentUser } = useAuth();
+  const { openPanel, guideMode } = useHelp();
   const viewInfo = VIEW_TITLES[currentView] || { title: 'Starciti Desk', subtitle: 'Fleet & Billing Desk' };
 
   // Global Cmd+K keyboard shortcut listener
@@ -72,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header role="banner" aria-label="Application Header" className="h-16 bg-card border-b border-line px-6 flex items-center justify-between gap-4 sticky top-0 z-30 shadow-xs">
       {/* Title & Context */}
-      <div>
+      <div data-guide="page-title">
         <div className="flex items-center gap-2.5">
           <h1 className="text-lg font-heading font-bold text-ink flex items-center gap-2">
             {viewInfo.title}
@@ -100,6 +104,7 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="flex items-center gap-3">
         {/* Apple-Simple Search & Command Palette Trigger */}
         <button
+          data-guide="search"
           onClick={onOpenCommandPalette}
           className="relative hidden sm:flex items-center gap-2 px-3 py-1.5 text-xs bg-paper border border-line rounded-lg text-gray-700 hover:text-ink hover:border-brand/40 transition-all cursor-pointer"
         >
@@ -111,7 +116,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Supplier Profile Switcher */}
-        <div className="relative flex items-center">
+        <div className="relative flex items-center" data-guide="entity">
           <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-line bg-paper hover:bg-white transition-colors cursor-pointer group">
             <Building2 className="w-3.5 h-3.5 text-brand" />
             <select
@@ -133,6 +138,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Action Button: Quick Log */}
         {currentUser?.role !== 'customer_viewer' && (
           <button
+            data-guide="log-trip"
             onClick={onOpenQuickLog}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-brand text-white hover:bg-brand-dark transition-colors shadow-xs"
           >
@@ -144,6 +150,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Action Button: Month Close */}
         {currentUser?.role === 'admin' && (
           <button
+            data-guide="month-close"
             onClick={onOpenMonthClose}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-paper border border-line text-ink hover:border-brand hover:text-brand transition-colors"
           >
@@ -152,13 +159,21 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        {/* Notifications */}
+        {/* Notifications (live) */}
+        <span data-guide="bell" className="inline-flex">
+          <NotificationBell onNavigate={(v) => onNavigate?.(v)} />
+        </span>
+
+        {/* Help panel, guide mode and tour */}
         <button
-          className="p-2 text-ink-soft hover:text-ink hover:bg-paper rounded-lg transition-colors relative"
-          title="Notifications & Alerts"
+          data-guide="help"
+          onClick={openPanel}
+          aria-label={guideMode ? 'Help (guide mode on)' : 'Help'}
+          title="Help, guide mode and the Help & About document"
+          className={`relative p-2 rounded-lg border transition-colors ${guideMode ? 'border-brand bg-brand-tint text-brand-dark' : 'border-line bg-paper text-ink hover:border-brand hover:text-brand'}`}
         >
-          <Bell className="w-4 h-4" />
-          <span className="w-2 h-2 rounded-full bg-amber absolute top-1.5 right-1.5 ring-2 ring-white"></span>
+          <HelpCircle className="w-4 h-4" />
+          {guideMode && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-brand" aria-hidden="true" />}
         </button>
       </div>
     </header>

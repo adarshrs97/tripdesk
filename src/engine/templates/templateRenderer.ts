@@ -3,6 +3,18 @@ import { InvoiceTemplate, InvoiceColumnDefinition } from './types';
 import { evaluateFormula } from './expressionEngine';
 import { inrWords, applyRounding } from '../currency';
 import { formatMinutesToHM } from '../duration';
+import {
+  buildFormatAData,
+  buildFormatBData,
+  renderInvoiceLayoutHtml,
+  InvoiceLayoutData,
+  IssuingCompany,
+  InvoiceRecipient,
+  fmtContractPeriod,
+  fmtDDMMYYYY,
+  fmtLongDate,
+  fmtShortMonthDate,
+} from '../invoiceFormats';
 
 export interface RenderContext {
   invoice: {
@@ -11,6 +23,14 @@ export interface RenderContext {
     date: string;
     periodText?: string;
     status?: string;
+    dateIso?: string;          // YYYY-MM-DD
+    dueDateIso?: string;       // YYYY-MM-DD
+    periodFromIso?: string;
+    periodToIso?: string;
+    discount?: number;
+    paid?: number;
+    gstPercent?: number;
+    promoText?: string;
   };
   supplier: {
     legalName: string;
@@ -26,6 +46,11 @@ export interface RenderContext {
     bankBranch?: string;
     upiId?: string;
     logoUrl?: string;
+    contactPerson?: string;
+    secondaryPhone?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
   };
   customer: {
     name: string;
@@ -34,6 +59,12 @@ export interface RenderContext {
     gstin?: string;
     contactPerson?: string;
     phone?: string;
+    email?: string;
+    pan?: string;
+    entityType?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
   };
   contract: {
     name: string;
@@ -41,6 +72,14 @@ export interface RenderContext {
     vehiclePlate?: string;
     driverName?: string;
     sacCode?: string;
+    agreementDateIso?: string;
+    validToIso?: string;
+    placeOfSupply?: string;
+    serviceDescription?: string;
+    extraHourRate?: number;
+    extraKmRate?: number;
+    includedHours?: number;
+    includedKm?: number;
   };
   outputs: Record<string, any>;
   rows: Record<string, any>[];
@@ -101,6 +140,126 @@ export interface RenderedInvoice {
   };
   styleTokens: InvoiceTemplate['styleTokens'];
   annexure: InvoiceTemplate['annexure'];
+  /** Present for the fixed Format A / Format B layouts; the exact HTML used by preview and PDF. */
+  layoutData?: InvoiceLayoutData;
+  layoutHtml?: string;
+}
+
+function issuerFrom(ctx: RenderContext): IssuingCompany {
+  const sup = ctx.supplier;
+  const cityLine = [sup.city, sup.state, sup.city || sup.state ? 'India' : ''].filter(Boolean).join(', ');
+  const line = [sup.address, cityLine].filter(Boolean).join(', ') + (sup.pincode ? ` - ${sup.pincode}` : '');
+  return {
+    tradeName: sup.tradeName || sup.legalName,
+    contactPerson: sup.contactPerson || (sup.legalName && sup.legalName !== sup.tradeName ? sup.legalName : undefined),
+    addressLines: line.trim() ? [line] : [],
+    phones: [sup.phone, sup.secondaryPhone].filter((p): p is string => Boolean(p && p.trim())),
+    email: sup.email || undefined,
+    pan: sup.pan || undefined,
+    gstin: sup.gstin || undefined,
+    logoUrl: sup.logoUrl,
+  };
+}
+
+function recipientFrom(ctx: RenderContext): InvoiceRecipient {
+  const c = ctx.customer;
+  const tail = [c.city, c.state].filter(Boolean).join(', ') + (c.pincode ? ` - ${c.pincode}` : '');
+  return {
+    name: c.name,
+    entityType: c.entityType,
+    addressLines: [c.billingAddress, tail].filter((l): l is string => Boolean(l && l.trim().length > 0)),
+    pan: c.pan || undefined,
+    gstin: c.gstin || undefined,
+    phone: c.phone || undefined,
+    email: c.email || undefined,
+    contactPerson: c.contactPerson || undefined,
+  };
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
+
+/** Builds Format A / Format B layout data from the same context the generic renderer uses. */
+export function buildLayoutData(template: InvoiceTemplate, ctx: RenderContext): InvoiceLayoutData | undefined {
+  if (!template.layout) return undefined;
+  const inv = ctx.invoice;
+  const out = ctx.outputs || {};
+  const rounding = template.totals.rounding;
+  const promoText = inv.promoText ?? template.footer.promoText;
+
+  if (template.layout === 'format_a_monthly') {
+    return buildFormatAData({
+      issuer: issuerFrom(ctx),
+      recipient: recipientFrom(ctx),
+      contract: {
+        agreementNo: ctx.contract.agreementNo || '',
+        agreementDate: ctx.contract.agreementDateIso ? fmtDDMMYYYY(ctx.contract.agreementDateIso) : '',
+        validUpTo: ctx.contract.validToIso ? fmtShortMonthDate(ctx.contract.validToIso) : '',
+        invoiceNo: inv.number,
+        invoiceDate: inv.dateIso ? fmtLongDate(inv.dateIso) : inv.date,
+        dueDate: inv.dueDateIso ? fmtLongDate(inv.dueDateIso) : undefined,
+        placeOfSupply: ctx.contract.placeOfSupply || '',
+        sacCode: ctx.contract.sacCode || '',
+      },
+      serviceDescription: ctx.contract.serviceDescription || 'Supply and maintenance of vehicle with driver',
+      period:
+        inv.periodFromIso && inv.periodToIso
+          ? fmtContractPeriod(inv.periodFromIso, inv.periodToIso)
+          : inv.periodText || '',
+      calc: {
+        fixedKm: Number(out.fixedKm || 0),
+        totalKmUsed: Number(out.totalKmUsed || 0),
+        contractWorkingDays: Number(out.contractWorkingDays || 0),
+        extraKm: Number(out.extraKm || 0),
+        totalExtraMinutes: Number(out.totalExtraMinutes || 0),
+        extraDaysCount: Number(out.extraDaysCount || 0),
+        extraDaysAmount: Number(out.extraDaysAmount || 0),
+        monthlyFixedAmount: Number(out.monthlyFixedAmount ?? out.fixedAmount ?? 0),
+        extraHoursAmount: Number(out.extraHoursAmount || 0),
+        extraKmAmount: Number(out.extraKmAmount || 0),
+        nightBataAmount: Number(out.nightBataAmount || 0),
+        outstationBataAmount: Number(out.outstationBataAmount || 0),
+        airportTaxAmount: Number(out.airportTaxAmount || 0),
+        tollPermitAmount: Number(out.tollPermitAmount || 0),
+        subtotal: Number(out.subtotal || 0),
+      },
+      rates: { extraHourRate: ctx.contract.extraHourRate ?? 0, extraKmRate: ctx.contract.extraKmRate ?? 0 },
+      rounding,
+      discount: inv.discount,
+      gstPercent: inv.gstPercent,
+      paid: inv.paid,
+      promoText,
+    });
+  }
+
+  // Format B - one line per vehicle per day
+  const rows = (ctx.rows || []) as any[];
+  const issued = inv.dateIso ? fmtShortMonthDate(inv.dateIso) : inv.date;
+  return buildFormatBData({
+    issuer: issuerFrom(ctx),
+    recipient: recipientFrom(ctx),
+    invoiceNo: inv.number,
+    issuedDate: issued,
+    dueDate: inv.dueDateIso ? fmtShortMonthDate(inv.dueDateIso) : issued,
+    lines: rows.map((r) => ({
+      date: ISO_DATE.test(String(r.date)) ? fmtDDMMYYYY(String(r.date)) : String(r.date || ''),
+      vehicleType: String(r.vehicleType || ''),
+      vehicleName: String(r.vehicleName || r.vehiclePlate || r.vehicleSlot || ''),
+      totalMinutes: Number(r.totalMinutes ?? r.durationMinutes ?? 0),
+      totalKm: Number(r.totalKm ?? r.usedKm ?? 0),
+      rate: Number(r.baseAmount || 0),
+      additionalMinutes: Number(r.additionalMinutes ?? r.extraMinutes ?? 0),
+      additionalKm: Number(r.additionalKm ?? r.extraKm ?? 0),
+      extras: Number(r.extrasAmount || 0),
+      extrasLabel: r.extrasLabel || undefined,
+      amount: Number(r.lineTotal || 0),
+      description: String(r.description || ''),
+    })),
+    rounding,
+    discount: inv.discount,
+    gstPercent: inv.gstPercent,
+    paid: inv.paid,
+    promoText,
+  });
 }
 
 export function formatValue(val: any, format: InvoiceColumnDefinition['format']): string {
@@ -223,7 +382,19 @@ export function renderInvoiceTemplate(
         : template.footer.signatureBlock.title)
     : 'Authorised Signatory';
 
+  const layoutData = buildLayoutData(template, context);
+  const layoutTotals = layoutData
+    ? {
+        subtotal: layoutData.money.subtotal,
+        roundOff: layoutData.money.roundOff,
+        totalAmount: layoutData.money.total,
+        amountInWords: layoutData.money.amountInWords,
+      }
+    : { subtotal, roundOff, totalAmount, amountInWords };
+
   return {
+    layoutData,
+    layoutHtml: layoutData ? renderInvoiceLayoutHtml(layoutData) : undefined,
     templateId: template.id,
     templateVersion: template.version,
     title: template.header.titleText,
@@ -233,10 +404,7 @@ export function renderInvoiceTemplate(
     columns: columnHeaders,
     rows: renderedRows,
     breakupRows: renderedBreakup,
-    subtotal,
-    roundOff,
-    totalAmount,
-    amountInWords,
+    ...layoutTotals,
     terms: template.footer.termsAndConditions,
     signature: {
       title: signatureTitle,

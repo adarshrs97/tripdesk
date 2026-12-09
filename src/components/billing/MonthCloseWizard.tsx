@@ -14,25 +14,35 @@ import {
   Clock,
   Sparkles,
 } from 'lucide-react';
+import { ledgerService } from '../../services/ledgerService';
 import { InvoiceService, CheckMonthReadinessResult, InvoiceDiffResult } from '../../services/invoiceService';
 import { FlagsService } from '../../services/flagsService';
 import { InternalFlag } from '../../engine/flags';
 import { InvoicePreview } from '../templates/InvoicePreview';
-import { RenderedInvoice } from '../../engine';
+import { RenderedInvoice, monthEndIso } from '../../engine';
 import { MastersService, Contract } from '../../services/mastersService';
 import { useAuth } from '../../context/AuthContext';
+import { printStoredInvoice, printHtmlDocument } from '../../lib/printInvoice';
+import { generateInvoiceHtml } from '../../services/invoiceHtml';
+import { InfoTip } from '../help/InfoTip';
 
 export const MonthCloseWizard: React.FC = () => {
   const { currentUser } = useAuth();
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [activeContractId, setActiveContractId] = useState<string>('b0000000-0000-0000-0000-000000000001');
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
-  const [monthStr] = useState('2026-08');
+  // Default to last month (the month normally being closed)
+  const [monthStr, setMonthStr] = useState(() => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [ledgerVersion, setLedgerVersion] = useState(0);
+  const monthName = new Date(`${monthStr}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-  // Step 1 State
-  const [adminOverrideReason, setAdminOverrideReason] = useState(
-    'Formal agreement renewal pending. Authorized by administrator for billing continuity.'
-  );
+  // Step 1 State — the override justification must be typed by the admin, never pre-filled
+  const [adminOverrideReason, setAdminOverrideReason] = useState('');
   const [readiness, setReadiness] = useState<CheckMonthReadinessResult | null>(null);
 
   // Step 2 State
@@ -42,14 +52,50 @@ export const MonthCloseWizard: React.FC = () => {
     calculation: any;
     diff: InvoiceDiffResult;
     whyThisAmountBreakdown: any[];
+    annexure: { entries: any[]; ledgerMeta: any };
   } | null>(null);
   const [showWhyDrawer, setShowWhyDrawer] = useState(false);
   const [showDiffDrawer, setShowDiffDrawer] = useState(false);
 
   // Step 3 & 4 State
-  const [issueDate, setIssueDate] = useState('2026-08-31');
-  const previousInvoiceDate = '2026-07-31';
+  const [issueDate, setIssueDate] = useState(() => InvoiceService.defaultInvoiceDate(monthStr));
+  // An invoice for this period should not be dated before the period ends... nor before the previous month's close
+  const previousInvoiceDate = monthEndIso(
+    (() => {
+      const [y, m] = monthStr.split('-').map(Number);
+      const d = new Date(Date.UTC(y, m - 2, 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    })()
+  );
   const isDateEarlierThanPrevious = issueDate < previousInvoiceDate;
+
+  // An invoice already issued for this contract and month (blocks a duplicate)
+  const [existingInvoiceNo, setExistingInvoiceNo] = useState<string | null>(null);
+  const [loadingBilling, setLoadingBilling] = useState(true);
+
+  // Load the contract's customer, terms and rate cards plus the month's ledger from the database before
+  // pricing anything (the sync caches otherwise only hold seed data), then reset the issue date.
+  useEffect(() => {
+    setIssueDate(InvoiceService.defaultInvoiceDate(monthStr));
+    if (!activeContractId) return;
+    let cancelled = false;
+    setLoadingBilling(true);
+    Promise.all([
+      MastersService.loadBillingData(activeContractId),
+      ledgerService.fetchEntriesFromDb(activeContractId, monthStr),
+      InvoiceService.findExistingInvoice(activeContractId, monthStr),
+      ledgerService.loadAcknowledgements(activeContractId, monthStr),
+    ])
+      .then(([, , existing]) => {
+        if (cancelled) return;
+        setExistingInvoiceNo(existing);
+        setLedgerVersion((v) => v + 1);
+      })
+      .finally(() => !cancelled && setLoadingBilling(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [activeContractId, monthStr]);
   const [isIssuing, setIsIssuing] = useState(false);
   const [issuedResult, setIssuedResult] = useState<{
     invoiceId: string;
@@ -78,10 +124,10 @@ export const MonthCloseWizard: React.FC = () => {
   // Refresh readiness & review data
   useEffect(() => {
     if (!activeContractId) return;
-    const ready = InvoiceService.checkMonthReadiness(activeContractId, monthStr, adminOverrideReason);
+    const ready = InvoiceService.checkMonthReadiness(activeContractId, monthStr, adminOverrideReason, existingInvoiceNo);
     setReadiness(ready);
 
-    const review = InvoiceService.getReviewDetails(activeContractId, monthStr, { legacyMode });
+    const review = InvoiceService.getReviewDetails(activeContractId, monthStr, { legacyMode, invoiceDateIso: issueDate });
     setReviewData(review);
 
     const currentContract = contracts.find((c) => c.id === activeContractId) || MastersService.getContractSync(activeContractId);
@@ -94,9 +140,10 @@ export const MonthCloseWizard: React.FC = () => {
       });
       setActiveFlags(relevant);
     });
-  }, [activeContractId, monthStr, adminOverrideReason, legacyMode, contracts]);
+  }, [activeContractId, monthStr, adminOverrideReason, legacyMode, contracts, issueDate, ledgerVersion, existingInvoiceNo]);
 
   const handleAcknowledgeAnomaly = (anomalyId: string) => {
+    ledgerService.acknowledgeAnomaly(anomalyId, currentUser?.name || 'office'); // shared with the ledger page and other office users
     // Refresh local readiness state
     if (readiness) {
       setReadiness({
@@ -108,7 +155,7 @@ export const MonthCloseWizard: React.FC = () => {
   };
 
   const handleIssue = async () => {
-    if (!reviewData) return;
+    if (!reviewData || !readiness?.canProceed) return;
     setIsIssuing(true);
     try {
       const contract = contracts.find((c) => c.id === activeContractId) || MastersService.getContractSync(activeContractId);
@@ -121,9 +168,15 @@ export const MonthCloseWizard: React.FC = () => {
         customerId,
         contractId,
         periodFrom: `${monthStr}-01`,
-        periodTo: `${monthStr}-31`,
+        periodTo: monthEndIso(monthStr),
         totalAmount: reviewData.rendered.totalAmount,
-        snapshotJson: reviewData.rendered,
+        // Rendered with a token the database replaces with the gap-free number it assigns
+        snapshotJson: (() => {
+          const final = InvoiceService.getReviewDetails(activeContractId, monthStr, { legacyMode, invoiceNumber: '__INVOICE_NO__', invoiceDateIso: issueDate });
+          // Store the ledger with the snapshot so a reprint shows the same log-book annexure
+          return { ...final.rendered, annexureEntries: final.annexure.entries, ledgerMeta: final.annexure.ledgerMeta } as any;
+        })(),
+        issueDate,
         templateId: reviewData.rendered.templateId,
         templateVersion: reviewData.rendered.templateVersion,
         issuedBy: currentUser?.name ? `Admin (${currentUser.name})` : 'System Administrator',
@@ -132,6 +185,7 @@ export const MonthCloseWizard: React.FC = () => {
       });
 
       setIssuedResult(result);
+      setExistingInvoiceNo(result.invoiceNumber);
       setActiveStep(4);
     } catch (err: any) {
       alert('Issue Error: ' + err.message);
@@ -155,10 +209,21 @@ export const MonthCloseWizard: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-700">
+          <label className="flex items-center gap-2 bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-700">
             <Calendar className="w-3.5 h-3.5 text-gray-500" />
-            <span>August 2026</span>
-          </div>
+            <input
+              type="month"
+              value={monthStr}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setMonthStr(e.target.value);
+                setActiveStep(1);
+                setIssuedResult(null);
+              }}
+              className="bg-transparent font-semibold"
+              aria-label="Month to close"
+            />
+          </label>
 
           <div className="flex flex-wrap bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs gap-1">
             {contracts.map((c) => {
@@ -186,7 +251,7 @@ export const MonthCloseWizard: React.FC = () => {
       </div>
 
       {/* 4-Step Stepper Bar */}
-      <div className="grid grid-cols-4 gap-2 md:gap-4">
+      <div className="grid grid-cols-4 gap-2 md:gap-4" data-guide-step="close-steps" data-guide-title="Four steps" data-guide-text="Check the month, review the amount and preview the PDF, issue (number and lock), then send. Each step unlocks when the previous one is clear.">
         {[
           { step: 1, title: '1. Check', desc: 'Missing days & anomalies' },
           { step: 2, title: '2. Review', desc: 'Why amount & preview' },
@@ -231,12 +296,12 @@ export const MonthCloseWizard: React.FC = () => {
             <div>
               <h2 className="text-lg font-bold text-gray-900">Step 1: Pre-Close Verification Check</h2>
               <p className="text-xs text-gray-500">
-                Audits all 31 days of August 2026, odometer gaps, contract terms, and customer approval status.
+                Audits every day of {monthName}, odometer gaps, contract terms, and customer approval status.
               </p>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full">
-                {readiness.loggedDaysCount} / {readiness.totalDaysInMonth} Days Logged (100%)
+                {readiness.loggedDaysCount} / {readiness.totalDaysInMonth} Days Logged ({Math.round((readiness.loggedDaysCount / readiness.totalDaysInMonth) * 100)}%)
               </span>
             </div>
           </div>
@@ -249,12 +314,12 @@ export const MonthCloseWizard: React.FC = () => {
                 {readiness.runDaysCount} <span className="text-sm font-normal text-gray-500">Run Days</span>
               </div>
               <p className="text-xs text-gray-500 mt-1">
-                Contract allowance: 30 days. Actual runs: 25 days (6 Sundays & Onam holidays).
+                {readiness.loggedDaysCount - readiness.runDaysCount} non-working day(s) logged (Sundays, holidays, leave) out of {readiness.totalDaysInMonth}.
               </p>
             </div>
 
             <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
-              <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">Odometer & Gap Audits</span>
+              <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">Odometer & Gap Audits<InfoTip term="kmGap" /></span>
               <div className="text-2xl font-bold text-amber-700 mt-1">
                 {readiness.anomalies.length} <span className="text-sm font-normal text-gray-500">Audited</span>
               </div>
@@ -266,7 +331,7 @@ export const MonthCloseWizard: React.FC = () => {
             </div>
 
             <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
-              <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">Coordinator Approval</span>
+              <span className="text-xs text-gray-500 uppercase font-bold tracking-wider">Coordinator Approval<InfoTip term="customerSignOff" /></span>
               <div className="text-base font-bold text-gray-900 mt-1 flex items-center gap-1.5">
                 {readiness.coordinatorApprovalStatus.status === 'approved' ? (
                   <>
@@ -325,10 +390,10 @@ export const MonthCloseWizard: React.FC = () => {
                 <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold text-amber-900">
-                    Contract Status: "Renewal Pending" (Agreement #202526000005308395)
+                    Contract Status: "Renewal Pending" (Agreement #{(contracts.find((c) => c.id === activeContractId) || MastersService.getContractSync(activeContractId))?.agreementNo})
                   </h3>
                   <p className="text-xs text-amber-800 leading-relaxed">
-                    The primary contract expired on 30 Sept 2026 and renewal formalities are underway. To generate
+                    The agreement was valid up to {(contracts.find((c) => c.id === activeContractId) || MastersService.getContractSync(activeContractId))?.validTo} and renewal is pending. To generate
                     and issue the official invoice, an Administrator Override with a mandatory justification reason is required.
                   </p>
                 </div>
@@ -336,7 +401,7 @@ export const MonthCloseWizard: React.FC = () => {
 
               <div className="pt-2 border-t border-amber-200">
                 <label className="block text-xs font-bold text-amber-950 uppercase tracking-wider mb-1.5">
-                  Admin Override Justification (Mandatory for Invoicing) *
+                  Admin Override Justification (Mandatory for Invoicing) *<InfoTip term="adminOverride" />
                 </label>
                 <input
                   type="text"
@@ -351,6 +416,31 @@ export const MonthCloseWizard: React.FC = () => {
                   </p>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* WHY YOU CAN / CANNOT PROCEED */}
+          {loadingBilling && (
+            <p className="text-xs text-gray-600" role="status">Loading contract terms, rate card and ledger from the database…</p>
+          )}
+          {readiness.blockers.length > 0 && (
+            <div className="bg-red-50 border border-red-300 rounded-xl p-4 text-xs text-red-900 space-y-1" role="alert">
+              <span className="font-bold uppercase tracking-wider">Cannot invoice yet</span>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {readiness.blockers.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {readiness.warnings.length > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-xs text-amber-950 space-y-1">
+              <span className="font-bold uppercase tracking-wider">Check before issuing</span>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {readiness.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -391,7 +481,7 @@ export const MonthCloseWizard: React.FC = () => {
           {/* Action Bar */}
           <div className="flex justify-end pt-4 border-t border-gray-100">
             <button
-              disabled={!readiness.canProceed}
+              disabled={!readiness.canProceed || loadingBilling}
               onClick={() => setActiveStep(2)}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm ${
                 readiness.canProceed
@@ -429,7 +519,7 @@ export const MonthCloseWizard: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3">
-              {reviewData.rendered.templateId.toLowerCase().includes('monthly') && (
+              {reviewData.rendered.layoutData?.layout === 'format_a_monthly' && (
                 <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg">
                   <input
                     type="checkbox"
@@ -437,7 +527,8 @@ export const MonthCloseWizard: React.FC = () => {
                     onChange={(e) => setLegacyMode(e.target.checked)}
                     className="rounded text-emerald-600 focus:ring-emerald-500"
                   />
-                  <span className="font-medium">Historical Decimal Mode</span>
+                  <span className="font-medium">Match old spreadsheet (9:45 as 9.45 h)</span>
+                  <InfoTip term="legacyMode" />
                 </label>
               )}
 
@@ -455,6 +546,18 @@ export const MonthCloseWizard: React.FC = () => {
               >
                 <Info className="w-3.5 h-3.5 text-gray-500" />
                 <span>Diff vs Prev Month</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const r = reviewData;
+                  printHtmlDocument(generateInvoiceHtml(r.rendered, r.annexure.entries, r.annexure.ledgerMeta), `Invoice_DRAFT_${monthStr}`);
+                }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border border-gray-300 bg-white hover:bg-gray-50 text-gray-800"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Preview PDF</span>
               </button>
 
               <button
@@ -687,21 +790,26 @@ export const MonthCloseWizard: React.FC = () => {
 
           {/* Quick Actions Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <a
-              href={`/invoices/Invoice_${issuedResult?.invoiceNumber || 'Latest'}.pdf`}
-              download
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() => {
+                if (!issuedResult) return;
+                printStoredInvoice(issuedResult.invoiceId).catch((err) => alert('Could not open the invoice: ' + err.message));
+              }}
               className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100/70 transition-all text-center block group"
             >
               <Download className="w-6 h-6 text-emerald-700 mx-auto mb-2 group-hover:scale-110 transition-transform" />
-              <div className="text-xs font-bold text-emerald-900">Download Print-Ready PDF</div>
-              <p className="text-[10px] text-emerald-700 mt-1">Generated via Playwright with Annexure</p>
-            </a>
+              <div className="text-xs font-bold text-emerald-900">Download PDF</div>
+              <p className="text-[10px] text-emerald-800 mt-1">Choose "Save as PDF" in the print dialog. Printed from the locked invoice.</p>
+            </button>
 
             {reviewData && (
               <a
-                href={InvoiceService.getWhatsAppShareUrl(reviewData.rendered, '916238603200')}
+                href={InvoiceService.getWhatsAppShareUrl(
+                  reviewData.rendered,
+                  MastersService.getCustomerSync(MastersService.getContractSync(activeContractId)?.customerId || '')?.phone || undefined,
+                  issuedResult?.invoiceNumber
+                )}
                 target="_blank"
                 rel="noreferrer"
                 className="p-4 rounded-xl border border-green-200 bg-green-50/50 hover:bg-green-100/70 transition-all text-center block group"
@@ -713,12 +821,16 @@ export const MonthCloseWizard: React.FC = () => {
             )}
 
             <button
-              onClick={() => window.print()}
+              type="button"
+              onClick={() => {
+                if (!issuedResult) return;
+                printStoredInvoice(issuedResult.invoiceId).catch((err) => alert('Could not open the invoice: ' + err.message));
+              }}
               className="p-4 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 transition-all text-center group"
             >
               <Printer className="w-6 h-6 text-gray-700 mx-auto mb-2 group-hover:scale-110 transition-transform" />
-              <div className="text-xs font-bold text-gray-900">Print Stylesheet</div>
-              <p className="text-[10px] text-gray-500 mt-1">A4 exact portrait formatting</p>
+              <div className="text-xs font-bold text-gray-900">Print invoice</div>
+              <p className="text-[10px] text-gray-600 mt-1">Invoice page plus log-book annexure</p>
             </button>
           </div>
 

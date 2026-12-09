@@ -11,6 +11,27 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({ invoice, compact
   const isMinimal = invoice.styleTokens?.tableBorder === 'minimal';
   const primaryColor = invoice.styleTokens?.primaryColor || '#0B6E63';
 
+  // Format A / Format B: render the exact HTML that goes into the PDF, so preview == print.
+  if (invoice.layoutHtml) {
+    return (
+      <div
+        className={`bg-white border border-gray-200 rounded-xl shadow-lg overflow-x-auto print:shadow-none print:border-none ${
+          compact ? 'p-4 max-w-3xl' : 'p-6 max-w-5xl'
+        }`}
+      >
+        <div style={{ minWidth: 720 }} dangerouslySetInnerHTML={{ __html: invoice.layoutHtml }} />
+        {invoice.annexure?.attachLedger && (
+          <div className="mt-3 pt-2 border-t border-gray-100 text-right">
+            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-800 font-medium bg-emerald-50 px-2 py-0.5 rounded">
+              <FileText className="w-3 h-3" />
+              Daily Trip Ledger attached as supporting statement
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`bg-white text-gray-900 border border-gray-200 rounded-xl shadow-lg font-sans transition-all print:shadow-none print:border-none print:m-0 ${

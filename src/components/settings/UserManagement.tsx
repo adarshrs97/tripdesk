@@ -1,10 +1,31 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { MastersService, Driver } from '../../services/mastersService';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types';
 import { Users, UserPlus, CheckCircle2, XCircle, AlertCircle, Phone, Mail } from 'lucide-react';
 
 export const UserManagement: React.FC = () => {
-  const { allUsers, currentUser, inviteUser, toggleUserStatus, updateUserRole } = useAuth();
+  const { allUsers, currentUser, inviteUser, toggleUserStatus, updateUserRole, linkDriver } = useAuth();
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [newDriverId, setNewDriverId] = useState('');
+  useEffect(() => {
+    MastersService.getDrivers().then(setDrivers);
+  }, []);
+  const driverPicker = (value: string, onChange: (v: string) => void, label: string) => (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="border border-gray-200 rounded-lg px-2 py-1 text-xs bg-white"
+    >
+      <option value="">Not linked</option>
+      {drivers.map((d) => (
+        <option key={d.id} value={d.id}>
+          {d.name}
+        </option>
+      ))}
+    </select>
+  );
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -22,6 +43,10 @@ export const UserManagement: React.FC = () => {
       return;
     }
 
+    if (newRole === 'driver' && !newDriverId) {
+      setStatusMsg({ type: 'error', text: 'Choose which driver record this sign-in belongs to.' });
+      return;
+    }
     try {
       setIsSubmitting(true);
       await inviteUser({
@@ -29,12 +54,14 @@ export const UserManagement: React.FC = () => {
         email: newEmail.trim(),
         phone: newPhone.trim() || undefined,
         role: newRole,
+        driverId: newRole === 'driver' ? newDriverId || null : null,
       });
       setStatusMsg({ type: 'success', text: `User ${newName} invited successfully.` });
       setNewName('');
       setNewEmail('');
       setNewPhone('');
       setNewRole('staff');
+      setNewDriverId('');
       setShowInviteModal(false);
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err.message || 'Failed to invite user.' });
@@ -175,6 +202,19 @@ export const UserManagement: React.FC = () => {
                     ) : (
                       getRoleBadge(u.role)
                     )}
+                    {u.role === 'driver' && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gray-600">
+                        <span>Driver record:</span>
+                        {isAdmin
+                          ? driverPicker(u.driverId || '', (v) => {
+                              linkDriver(u.id, v || null)
+                                .then(() => setStatusMsg({ type: 'success', text: `${u.name} linked to driver record.` }))
+                                .catch((err) => setStatusMsg({ type: 'error', text: err.message || 'Could not link driver.' }));
+                            }, `Driver record for ${u.name}`)
+                          : drivers.find((d) => d.id === u.driverId)?.name || 'Not linked'}
+                        {!u.driverId && <span className="text-red-700 font-semibold">needed for the driver app</span>}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3.5 px-4">
                     {u.isActive ? (
@@ -273,6 +313,14 @@ export const UserManagement: React.FC = () => {
                   <option value="admin">Administrator (Full Access & Series Admin)</option>
                 </select>
               </div>
+
+              {newRole === 'driver' && (
+                <div>
+                  <label className="block text-gray-700 font-semibold mb-1">Driver record *</label>
+                  {driverPicker(newDriverId, setNewDriverId, 'Driver record')}
+                  <p className="text-[11px] text-gray-500 mt-1">Drivers only see the driver app, with their own vehicle, trips and bookings.</p>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
                 <button

@@ -28,8 +28,10 @@
 ---
 
 ## 3. Driver Mobile Phone View (Malayalam & English PWA)
-* **URL:** `/#driver`
+* **URL:** sign in as a driver (any link opens the driver app); office users can preview it from the Daily Trip Ledger.
 * **What to Show:**
+  * Driver sees only their app: their vehicle, its current contract and **My bookings** (start/finish each booking trip).
+  * **Log fuel** with a receipt photo, and the **Help** guide in English and Malayalam.
   * Mobile-optimized full-screen interface tailored for phone use in cabs.
   * Instant bilingual toggle (**EN** / **മലയാളം**):
     * Trip start/end (ആരംഭം / അവസാനം).
@@ -53,7 +55,7 @@
     * Calculated Total: **₹68,662.50** (rounds to ₹68,662).
     * Historically Billed: **₹68,617.00**.
     * Exact difference: **₹45.00** (extra hours 9h45m was billed as 9.45 decimal in the historical spreadsheet, rather than 9.75 decimal hours (9h + 45/60m)).
-  * **Step 3 - Draft Preview:** Series-aware invoice generation using the isolated `TEST-` series on the development machine until real sequence starts are provided.
+  * **Step 3 - Draft Preview:** Series-aware, gap-free invoice numbering per billing entity; duplicates, months without terms and empty months are refused with a reason.
   * **Step 4 - Atomic Final Issuance:** Immutable lock on trip ledger records; status moves to `issued`.
 
 ---

@@ -31,12 +31,17 @@ export interface SupplierProfile {
   invoicePrefix: string;
   promoText?: string;
   isDefault?: boolean;
+  /** Printed in the "Supplier (Invoice Raised By)" block, e.g. "Mr. M. Ratnaraj". */
+  contactPerson?: string;
+  /** Rounding rule set per company (§4.4b) — the sample rounds ₹68,617.50 down to ₹68,617. */
+  roundingMode?: 'down' | 'nearest' | 'none';
 }
 
 export type ViewId = 
   | 'dashboard'
   | 'ledger'
   | 'invoices'
+  | 'receivables'
   | 'customers'
   | 'enquiries'
   | 'quotes'

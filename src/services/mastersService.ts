@@ -3,7 +3,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 export interface Customer {
   id: string;
   name: string;
-  customerType: 'individual' | 'agent' | 'corporate' | 'school' | 'hotel' | 'long_term';
+  customerType: 'individual' | 'agent' | 'corporate' | 'school' | 'hotel' | 'long_term' | 'group';
   billingAddress: string;
   city?: string | null;
   state?: string | null;
@@ -18,6 +18,12 @@ export interface Customer {
   defaultInvoiceFormat: string;
   approvalToken?: string | null;
   isActive: boolean;
+  /** Printed under the recipient name on Format A, e.g. "Public Limited Company". */
+  entityType?: string | null;
+  /** Contact person's position (hotel contracts). */
+  position?: string | null;
+  /** Set when a quote is lost to competition and the customer is marked as not good (business flow step 4). */
+  isNotGoodCustomer?: boolean;
 }
 
 export interface Vehicle {
@@ -26,7 +32,9 @@ export interface Vehicle {
   displayRegNo: string;
   makeModel?: string | null;
   vehicleType: 'sedan' | 'ertiga' | 'innova' | 'tempo_traveller' | 'luxury';
-  fuelType?: 'petrol' | 'diesel' | 'cng' | 'electric' | 'other';
+  fuelType?: 'petrol' | 'diesel' | 'cng' | 'cng_petrol' | 'electric' | 'other';
+  /** Sub-category / features, e.g. AC, Push-back seats (shown on quotes and the fleet list). */
+  features?: string[];
   seats: number;
   ownership: 'owned' | 'hired' | 'attached';
   vendorId?: string | null;
@@ -43,6 +51,9 @@ export interface Vehicle {
   isActive: boolean;
 }
 
+export type DriverVerificationStatus = 'pending_verification' | 'active' | 'inactive';
+export type PoliceClearanceStatus = 'cleared' | 'pending_review' | 'not_provided';
+
 export interface Driver {
   id: string;
   name: string;
@@ -55,6 +66,148 @@ export interface Driver {
   languages?: string[] | null;
   dailyBataRate?: number | null;
   isActive: boolean;
+  // Onboarding (requirements 4.2a / 4.2b / 4.6)
+  residentialAddress?: string | null;
+  locationOfOperation?: string | null;
+  altPhone1?: string | null;
+  altPhone2?: string | null;
+  licenseClass?: 'LMV' | 'HEAVY' | null;
+  idProofType?: string | null;
+  idProofNo?: string | null;
+  idProofVerified?: boolean;
+  licenseVerified?: boolean;
+  policeClearanceStatus?: PoliceClearanceStatus;
+  verificationStatus?: DriverVerificationStatus;
+  validFrom?: string | null;
+  validTo?: string | null;
+  vendorId?: string | null;
+  currentVehicleId?: string | null;
+  assignedVehicleId?: string | null;
+  monthlySalary?: number | null;
+  /** Temporary / vendor-supplied drivers are paid per day worked. */
+  dayRate?: number | null;
+  /** Trip-type incentives: office, transfer, night, normal (₹ per trip). */
+  incentiveRates?: { office?: number; transfer?: number; night?: number; normal?: number };
+  /** 'fixed' = salary / day rate; 'percent' = a share of each trip's amount with a minimum per trip. */
+  payMode?: 'fixed' | 'percent';
+  payPercent?: number | null;
+  payMinAmount?: number | null;
+  /** Admin let a temporary driver work before documents were cleared ("Approve anyway"). */
+  approvalOverrideReason?: string | null;
+  approvalOverrideBy?: string | null;
+  approvalOverrideAt?: string | null;
+}
+
+export interface Vendor {
+  id: string;
+  name: string;
+  vendorType: 'vehicle' | 'hotel' | 'activity' | 'food' | 'guide' | 'other';
+  contactPerson?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  monthlyRent?: number | null;
+  kmLimit?: number | null;
+  additionalKmRate?: number | null;
+  maintenanceTerms?: string | null;
+  altContactPerson?: string | null;
+  altPhone?: string | null;
+  /** Our margin on this vendor's vehicles, in % (used as the default mark-up when quoting). */
+  profitPercent?: number | null;
+  /** Unlimited km in the rent: no extra-km charge. */
+  noKmLimit?: boolean;
+  isActive: boolean;
+}
+
+/** Labels for vehicle fuel types. */
+export const FUEL_LABELS: Record<NonNullable<Vehicle['fuelType']>, string> = {
+  petrol: 'Petrol',
+  diesel: 'Diesel',
+  cng: 'CNG',
+  cng_petrol: 'CNG + Petrol',
+  electric: 'Electric',
+  other: 'Other',
+};
+
+/** Common vehicle features offered when adding a vehicle (any other text can be typed). */
+export const VEHICLE_FEATURE_OPTIONS = ['AC', 'Non-AC', 'Push-back seats', 'Fixed glass', 'Sliding windows', 'Music system', 'Carrier / roof rack', 'LED TV', 'Charging points', 'First-aid kit'];
+
+/**
+ * Driver pay for one trip when the driver is paid a percentage (e.g. 20-25%) of the trip amount,
+ * never less than the minimum. Returns null for drivers on fixed pay.
+ */
+export function driverTripPay(d: Pick<Driver, 'payMode' | 'payPercent' | 'payMinAmount'>, tripAmount: number): number | null {
+  if (d.payMode !== 'percent' || !d.payPercent) return null;
+  const share = Math.round((Math.max(0, tripAmount) * d.payPercent) / 100);
+  return Math.max(share, Number(d.payMinAmount || 0));
+}
+
+const normText = (v?: string | null) => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Existing customers that look like the same customer (same phone, GSTIN, email or name). */
+export function findCustomerDuplicates(
+  list: Customer[],
+  c: { id?: string; name?: string; phone?: string | null; gstin?: string | null; email?: string | null }
+): { customer: Customer; matchedOn: string }[] {
+  const out: { customer: Customer; matchedOn: string }[] = [];
+  const phone = normalisePhone(c.phone);
+  for (const x of list) {
+    if (c.id && x.id === c.id) continue;
+    let on = '';
+    if (phone && normalisePhone(x.phone) === phone) on = 'phone';
+    else if (c.gstin && normText(x.gstin) === normText(c.gstin)) on = 'GSTIN';
+    else if (c.email && (x.email || '').trim().toLowerCase() === c.email.trim().toLowerCase()) on = 'email';
+    else if (c.name && normText(x.name) === normText(c.name)) on = 'name';
+    if (on) out.push({ customer: x, matchedOn: on });
+  }
+  return out;
+}
+
+/** Another vehicle with the same registration number (spaces and dashes ignored). */
+export function findVehicleDuplicate(list: Vehicle[], regNo: string, id?: string): Vehicle | undefined {
+  const key = normText(regNo);
+  if (!key) return undefined;
+  return list.find((v) => v.id !== id && (normText(v.regNo) === key || normText(v.displayRegNo) === key));
+}
+
+/** Another driver with the same phone or licence number. */
+export function findDriverDuplicate(
+  list: Driver[],
+  d: { id?: string; phone?: string | null; licenseNo?: string | null }
+): { driver: Driver; matchedOn: string } | undefined {
+  const phone = normalisePhone(d.phone);
+  const lic = normText(d.licenseNo);
+  for (const x of list) {
+    if (d.id && x.id === d.id) continue;
+    if (phone && (normalisePhone(x.phone) === phone || normalisePhone(x.altPhone1) === phone)) return { driver: x, matchedOn: 'phone' };
+    if (lic && normText(x.licenseNo) === lic) return { driver: x, matchedOn: 'licence number' };
+  }
+  return undefined;
+}
+
+/** Digits-only phone, used to match a returning vendor-supplied driver (4.2b). */
+export const normalisePhone = (phone?: string | null): string => (phone || '').replace(/[^0-9]/g, '').slice(-10);
+
+/**
+ * Whether a driver may be assigned to a trip today (4.2a / 4.2b):
+ * documents must be cleared ("Active"), and temporary drivers auto-expire after their validity window.
+ */
+export function driverAssignability(d: Driver, onDate: string = new Date().toISOString().slice(0, 10)): {
+  assignable: boolean;
+  reason?: string;
+  needsCloserReview: boolean;
+} {
+  const needsCloserReview = d.policeClearanceStatus === 'pending_review';
+  if (!d.isActive || d.verificationStatus === 'inactive') {
+    return { assignable: false, reason: 'Driver is inactive', needsCloserReview };
+  }
+  if (d.verificationStatus === 'pending_verification') {
+    return { assignable: false, reason: 'Pending verification - documents not yet cleared', needsCloserReview };
+  }
+  if (d.driverType === 'temporary' && d.validTo && onDate > d.validTo) {
+    return { assignable: false, reason: `Temporary validity ended on ${d.validTo} - renew to reassign`, needsCloserReview };
+  }
+  return { assignable: true, needsCloserReview };
 }
 
 export interface Contract {
@@ -70,6 +223,17 @@ export interface Contract {
   pricingModel: string;
   pricingParams: Record<string, any>;
   status: 'active' | 'renewal_pending' | 'expired' | 'renewed' | 'terminated';
+  // Long-term contract details (requirements 4.1a / 4.4a / 4.4b)
+  billingStyle?: 'format_a' | 'format_b';
+  recurrence?: 'daily' | 'weekly' | 'monthly';
+  openEnded?: boolean;
+  vehicleTypeNeeded?: string | null;
+  driverFacilities?: string | null;
+  paymentTerms?: string | null;
+  serviceDescription?: string | null;
+  placeOfSupply?: string | null;
+  airportTaxAtActuals?: boolean;
+  tollPermitAtActuals?: boolean;
 }
 
 export interface ContractTerm {
@@ -108,8 +272,9 @@ export interface RateCard {
 const REAL_SEED_CUSTOMERS: Customer[] = [
   {
     id: 'c0000000-0000-0000-0000-000000000001',
-    name: 'M/s Vindhya Telelinks Limited (Public Limited Company)',
-    customerType: 'corporate',
+    name: 'M/s Vindhya Telelinks Limited',
+    entityType: 'Public Limited Company',
+    customerType: 'long_term',
     billingAddress: 'CC No. 40/1072A, PRG-59, North Janatha Road, Palarivattom, Cochin',
     city: 'Ernakulam',
     state: 'Kerala',
@@ -246,6 +411,8 @@ const REAL_SEED_DRIVERS: Driver[] = [
     languages: null,
     dailyBataRate: null,
     isActive: true,
+    verificationStatus: 'active',
+    policeClearanceStatus: 'not_provided',
   },
   {
     id: 'd0000000-0000-0000-0000-000000000002',
@@ -259,6 +426,8 @@ const REAL_SEED_DRIVERS: Driver[] = [
     languages: null,
     dailyBataRate: null,
     isActive: true,
+    verificationStatus: 'active',
+    policeClearanceStatus: 'not_provided',
   },
   {
     id: 'd0000000-0000-0000-0000-000000000003',
@@ -272,6 +441,8 @@ const REAL_SEED_DRIVERS: Driver[] = [
     languages: null,
     dailyBataRate: null,
     isActive: true,
+    verificationStatus: 'active',
+    policeClearanceStatus: 'not_provided',
   },
   {
     id: 'd0000000-0000-0000-0000-000000000004',
@@ -285,6 +456,8 @@ const REAL_SEED_DRIVERS: Driver[] = [
     languages: null,
     dailyBataRate: null,
     isActive: true,
+    verificationStatus: 'active',
+    policeClearanceStatus: 'not_provided',
   },
 ];
 
@@ -302,6 +475,13 @@ const REAL_SEED_CONTRACTS: Contract[] = [
     pricingModel: 'monthly_fixed',
     pricingParams: { fixed_amount: 65000, included_km: 3000, included_hours: 12 },
     status: 'renewal_pending', // VTL status renewal_pending
+    billingStyle: 'format_a',
+    recurrence: 'monthly',
+    vehicleTypeNeeded: '7 seat AC car',
+    serviceDescription: 'Supply and maintanance of 7 seat AC car with driver', // wording as printed on invoice 108190
+    placeOfSupply: 'Trivandrum, Kerala.',
+    airportTaxAtActuals: true,
+    tollPermitAtActuals: true,
   },
   {
     id: 'b0000000-0000-0000-0000-000000000002',
@@ -316,6 +496,8 @@ const REAL_SEED_CONTRACTS: Contract[] = [
     pricingModel: 'per_trip_package',
     pricingParams: { base_amount: 2415, included_km: 80, included_hours: 10 },
     status: 'active',
+    billingStyle: 'format_b',
+    recurrence: 'monthly',
   },
 ];
 
@@ -372,38 +554,306 @@ const REAL_SEED_RATE_CARDS: RateCard[] = [
   },
 ];
 
+const REAL_SEED_VENDORS: Vendor[] = [];
+
+// ---------------------------------------------------------------------------
+// Row mappers: PostgREST returns snake_case columns. Previously the raw rows were
+// returned typed as camelCase objects, so fields like billingAddress were undefined
+// whenever the database was reachable.
+// ---------------------------------------------------------------------------
+const num = (v: any): number | null => (v === null || v === undefined || v === '' ? null : Number(v));
+
+export function mapCustomerRow(d: any): Customer {
+  return {
+    id: d.id,
+    name: d.name,
+    customerType: d.customer_type,
+    billingAddress: d.billing_address || '',
+    city: d.city,
+    state: d.state,
+    pincode: d.pincode,
+    pan: d.pan,
+    gstin: d.gstin,
+    contactPerson: d.contact_person,
+    phone: d.phone,
+    email: d.email,
+    paymentTermsDays: Number(d.payment_terms_days || 0),
+    defaultSupplierId: d.default_supplier_id,
+    defaultInvoiceFormat: d.default_invoice_format || 'F2',
+    approvalToken: d.approval_token,
+    isActive: d.is_active !== false,
+    entityType: d.entity_type ?? null,
+    position: d.position ?? null,
+    isNotGoodCustomer: Boolean(d.is_not_good_customer),
+  };
+}
+
+export function mapVehicleRow(d: any): Vehicle {
+  return {
+    id: d.id,
+    regNo: d.reg_no,
+    displayRegNo: d.display_reg_no || d.reg_no,
+    makeModel: d.make_model,
+    vehicleType: d.vehicle_type,
+    fuelType: d.fuel_type,
+    features: Array.isArray(d.features) ? d.features : [],
+    seats: Number(d.seats || 0),
+    ownership: d.ownership,
+    vendorId: d.vendor_id,
+    currentOdometer: Number(d.current_odometer || 0),
+    kmGapThreshold: Number(d.km_gap_threshold || 15),
+    serviceIntervalKm: num(d.service_interval_km) ?? undefined,
+    rcExpiry: d.rc_expiry,
+    insuranceExpiry: d.insurance_expiry,
+    pollutionExpiry: d.pollution_expiry,
+    permitExpiry: d.permit_expiry,
+    fitnessExpiry: d.fitness_expiry,
+    monthlyEmiAmount: num(d.monthly_emi_amount),
+    emiDueDay: num(d.emi_due_day),
+    isActive: d.is_active !== false,
+  };
+}
+
+export function mapDriverRow(d: any): Driver {
+  return {
+    id: d.id,
+    name: d.name,
+    phone: d.phone,
+    driverType: d.driver_type,
+    licenseNo: d.license_no,
+    licenseExpiry: d.license_expiry,
+    badgeNo: d.badge_no,
+    policeClearanceDate: d.police_clearance_date,
+    languages: d.languages,
+    dailyBataRate: num(d.daily_bata_rate),
+    isActive: d.is_active !== false,
+    residentialAddress: d.residential_address ?? null,
+    locationOfOperation: d.location_of_operation ?? null,
+    altPhone1: d.alt_phone_1 ?? null,
+    altPhone2: d.alt_phone_2 ?? null,
+    licenseClass: d.license_class ?? null,
+    idProofType: d.id_proof_type ?? null,
+    idProofNo: d.id_proof_no ?? null,
+    idProofVerified: Boolean(d.id_proof_verified),
+    licenseVerified: Boolean(d.license_verified),
+    policeClearanceStatus: d.police_clearance_status || 'not_provided',
+    verificationStatus: d.verification_status || 'pending_verification',
+    validFrom: d.valid_from ?? null,
+    validTo: d.valid_to ?? null,
+    vendorId: d.vendor_id ?? null,
+    currentVehicleId: d.current_vehicle_id ?? null,
+    assignedVehicleId: d.assigned_vehicle_id ?? null,
+    monthlySalary: num(d.monthly_salary),
+    dayRate: num(d.day_rate),
+    incentiveRates: d.incentive_rates || {},
+    payMode: d.pay_mode === 'percent' ? 'percent' : 'fixed',
+    payPercent: num(d.pay_percent),
+    payMinAmount: num(d.pay_min_amount),
+    approvalOverrideReason: d.approval_override_reason ?? null,
+    approvalOverrideBy: d.approval_override_by ?? null,
+    approvalOverrideAt: d.approval_override_at ?? null,
+  };
+}
+
+function driverToRow(d: Driver): Record<string, any> {
+  return {
+    id: d.id,
+    name: d.name,
+    phone: d.phone || null,
+    driver_type: d.driverType,
+    license_no: d.licenseNo || null,
+    license_expiry: d.licenseExpiry || null,
+    badge_no: d.badgeNo || null,
+    police_clearance_date: d.policeClearanceDate || null,
+    languages: d.languages || null,
+    daily_bata_rate: d.dailyBataRate ?? null,
+    is_active: d.isActive,
+    residential_address: d.residentialAddress || null,
+    location_of_operation: d.locationOfOperation || null,
+    alt_phone_1: d.altPhone1 || null,
+    alt_phone_2: d.altPhone2 || null,
+    license_class: d.licenseClass || null,
+    id_proof_type: d.idProofType || null,
+    id_proof_no: d.idProofNo || null,
+    id_proof_verified: Boolean(d.idProofVerified),
+    license_verified: Boolean(d.licenseVerified),
+    police_clearance_status: d.policeClearanceStatus || 'not_provided',
+    verification_status: d.verificationStatus || 'pending_verification',
+    valid_from: d.validFrom || null,
+    valid_to: d.validTo || null,
+    vendor_id: d.vendorId || null,
+    current_vehicle_id: d.currentVehicleId || null,
+    assigned_vehicle_id: d.assignedVehicleId || null,
+    monthly_salary: d.monthlySalary ?? null,
+    day_rate: d.dayRate ?? null,
+    incentive_rates: d.incentiveRates || {},
+    pay_mode: d.payMode === 'percent' ? 'percent' : 'fixed',
+    pay_percent: d.payMode === 'percent' ? d.payPercent ?? null : null,
+    pay_min_amount: d.payMode === 'percent' ? d.payMinAmount ?? null : null,
+    approval_override_reason: d.approvalOverrideReason || null,
+    approval_override_by: d.approvalOverrideBy || null,
+    approval_override_at: d.approvalOverrideAt || null,
+  };
+}
+
+export function mapContractRow(d: any): Contract {
+  return {
+    id: d.id,
+    customerId: d.customer_id,
+    supplierId: d.supplier_id,
+    agreementNo: d.agreement_no,
+    agreementDate: d.agreement_date,
+    validFrom: d.valid_from,
+    validTo: d.valid_to,
+    contractKind: d.contract_kind,
+    invoiceFormat: d.invoice_format,
+    pricingModel: d.pricing_model,
+    pricingParams: d.pricing_params || {},
+    status: d.status,
+    billingStyle: d.billing_style ?? undefined,
+    recurrence: d.recurrence ?? undefined,
+    openEnded: Boolean(d.open_ended),
+    vehicleTypeNeeded: d.vehicle_type_needed ?? null,
+    driverFacilities: d.driver_facilities ?? null,
+    paymentTerms: d.payment_terms ?? null,
+    serviceDescription: d.service_description ?? null,
+    placeOfSupply: d.place_of_supply ?? null,
+    airportTaxAtActuals: d.airport_tax_at_actuals ?? true,
+    tollPermitAtActuals: d.toll_permit_at_actuals ?? true,
+  };
+}
+
+export function mapTermRow(d: any): ContractTerm {
+  return {
+    id: d.id,
+    contractId: d.contract_id,
+    effectiveFrom: d.effective_from,
+    effectiveTo: d.effective_to,
+    fixedAmount: Number(d.fixed_amount || 0),
+    includedKm: Number(d.included_km || 0),
+    includedHoursPerDay: Number(d.included_hours_per_day || 0),
+    extraHourRate: Number(d.extra_hour_rate || 0),
+    extraKmRate: Number(d.extra_km_rate || 0),
+    nightBata: Number(d.night_bata || 0),
+    outstationBata: Number(d.outstation_bata || 0),
+    workingDays: Number(d.working_days || 30),
+    extraDayRate: Number(d.extra_day_rate || 0),
+    roundingMode: d.rounding_mode || 'down',
+    gstMode: d.gst_mode || 'disabled',
+  };
+}
+
+export function mapRateCardRow(d: any): RateCard {
+  return {
+    id: d.id,
+    contractId: d.contract_id,
+    customerId: d.customer_id,
+    vehicleType: d.vehicle_type,
+    baseAmount: Number(d.base_amount || 0),
+    includedHours: Number(d.included_hours || 0),
+    includedKm: Number(d.included_km || 0),
+    extraHourRate: Number(d.extra_hour_rate || 0),
+    extraKmRate: Number(d.extra_km_rate || 0),
+    minCharge: Number(d.min_charge || 0),
+  };
+}
+
+export function mapVendorRow(d: any): Vendor {
+  return {
+    id: d.id,
+    name: d.name,
+    vendorType: d.vendor_type || 'vehicle',
+    contactPerson: d.contact_person,
+    phone: d.phone,
+    email: d.email,
+    address: d.address,
+    monthlyRent: num(d.monthly_rent),
+    kmLimit: num(d.km_limit),
+    additionalKmRate: num(d.additional_km_rate),
+    maintenanceTerms: d.maintenance_terms,
+    altContactPerson: d.alt_contact_person ?? null,
+    altPhone: d.alt_phone ?? null,
+    profitPercent: num(d.profit_percent),
+    noKmLimit: Boolean(d.no_km_limit),
+    isActive: d.is_active !== false,
+  };
+}
+
+/** Plain-language versions of the database checks users can trip over when saving a customer. */
+export function friendlyDbError(msg: string): string {
+  if (/customers_gstin_check/.test(msg)) return 'GSTIN is not valid. It must be 15 characters, e.g. 32AAACV7757J2Z0.';
+  if (/customers_pan_check/.test(msg)) return 'PAN is not valid. It must be 10 characters, e.g. AAACV7757J.';
+  if (/customer_type_check/.test(msg)) return 'Customer type is not one of the allowed types.';
+  if (/duplicate key/.test(msg)) return 'A record with these details already exists.';
+  return msg;
+}
+
+/** Replace the contents of an in-memory cache so the *Sync getters see database rows. */
+function refreshCache<T>(cache: T[], rows: T[]): T[] {
+  cache.splice(0, cache.length, ...rows);
+  return [...rows];
+}
+
 // Unified API Service
+// Several screens ask for the same lists at once (header, bell, page, popups). Share one request per list
+// for a few seconds instead of fetching it again each time; any save clears the shared copy.
+const LIST_TTL_MS = 10_000;
+const listCache = new Map<string, { at: number; promise: Promise<any> }>();
+function sharedList<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = listCache.get(key);
+  if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.promise.then((v) => (Array.isArray(v) ? ([...v] as T) : v));
+  const promise = load().catch((e) => {
+    listCache.delete(key);
+    throw e;
+  });
+  listCache.set(key, { at: Date.now(), promise });
+  // Each caller gets its own copy of the list, so sorting or filtering in one screen can't affect another
+  return promise.then((v) => (Array.isArray(v) ? ([...v] as T) : v));
+}
+/** Call after changing customers, vehicles, drivers, contracts or vendors so the next read is fresh. */
+export function invalidateMasterLists(): void {
+  listCache.clear();
+}
+
 export const MastersService = {
-  async getCustomers(): Promise<Customer[]> {
+  getCustomers(): Promise<Customer[]> {
+    return sharedList('getCustomers', async () => {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase.from('customers').select('*');
-      if (!error && data && data.length > 0) return data;
+      if (!error && data && data.length > 0) return refreshCache(REAL_SEED_CUSTOMERS, data.map(mapCustomerRow));
     }
-    return REAL_SEED_CUSTOMERS;
+    return [...REAL_SEED_CUSTOMERS];
+    });
   },
 
-  async getVehicles(): Promise<Vehicle[]> {
+  getVehicles(): Promise<Vehicle[]> {
+    return sharedList('getVehicles', async () => {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase.from('vehicles').select('*');
-      if (!error && data && data.length > 0) return data;
+      if (!error && data && data.length > 0) return refreshCache(REAL_SEED_VEHICLES, data.map(mapVehicleRow));
     }
-    return REAL_SEED_VEHICLES;
+    return [...REAL_SEED_VEHICLES];
+    });
   },
 
-  async getDrivers(): Promise<Driver[]> {
+  getDrivers(): Promise<Driver[]> {
+    return sharedList('getDrivers', async () => {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase.from('drivers').select('*');
-      if (!error && data && data.length > 0) return data;
+      if (!error && data && data.length > 0) return refreshCache(REAL_SEED_DRIVERS, data.map(mapDriverRow));
     }
-    return REAL_SEED_DRIVERS;
+    return [...REAL_SEED_DRIVERS];
+    });
   },
 
-  async getContracts(): Promise<Contract[]> {
+  getContracts(): Promise<Contract[]> {
+    return sharedList('getContracts', async () => {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase.from('contracts').select('*');
-      if (!error && data && data.length > 0) return data;
+      if (!error && data && data.length > 0) return refreshCache(REAL_SEED_CONTRACTS, data.map(mapContractRow));
     }
-    return REAL_SEED_CONTRACTS;
+    return [...REAL_SEED_CONTRACTS];
+    });
   },
 
   async getTermsForDate(contractId: string, date: string): Promise<ContractTerm | undefined> {
@@ -415,7 +865,7 @@ export const MastersService = {
         .lte('effective_from', date)
         .gte('effective_to', date)
         .maybeSingle();
-      if (!error && data) return data;
+      if (!error && data) return mapTermRow(data);
     }
     return REAL_SEED_TERMS.find(t =>
       t.contractId === contractId &&
@@ -431,7 +881,7 @@ export const MastersService = {
         query = query.eq('contract_id', contractId);
       }
       const { data, error } = await query.maybeSingle();
-      if (!error && data) return data;
+      if (!error && data) return mapRateCardRow(data);
     }
     return REAL_SEED_RATE_CARDS.find(rc =>
       (contractId ? rc.contractId === contractId : true) &&
@@ -440,6 +890,7 @@ export const MastersService = {
   },
 
   async createCustomer(customer: Partial<Customer>): Promise<Customer> {
+    invalidateMasterLists();
     const newCustomer: Customer = {
       id: customer.id || crypto.randomUUID(),
       name: customer.name || 'Walk-in Customer',
@@ -457,10 +908,11 @@ export const MastersService = {
       defaultSupplierId: customer.defaultSupplierId || null,
       defaultInvoiceFormat: customer.defaultInvoiceFormat || 'F2',
       isActive: true,
+      entityType: customer.entityType || null,
+      position: customer.position || null,
     };
 
     if (isSupabaseConfigured) {
-      try {
         const { data, error } = await supabase
           .from('customers')
           .insert({
@@ -480,32 +932,17 @@ export const MastersService = {
             default_supplier_id: newCustomer.defaultSupplierId,
             default_invoice_format: newCustomer.defaultInvoiceFormat,
             is_active: true,
+            entity_type: newCustomer.entityType,
+            position: newCustomer.position,
           })
           .select()
           .single();
-        if (!error && data) {
-          return {
-            id: data.id,
-            name: data.name,
-            customerType: data.customer_type,
-            billingAddress: data.billing_address,
-            city: data.city,
-            state: data.state,
-            pincode: data.pincode,
-            pan: data.pan,
-            gstin: data.gstin,
-            contactPerson: data.contact_person,
-            phone: data.phone,
-            email: data.email,
-            paymentTermsDays: data.payment_terms_days,
-            defaultSupplierId: data.default_supplier_id,
-            defaultInvoiceFormat: data.default_invoice_format,
-            isActive: data.is_active,
-          };
-        }
-      } catch (err) {
-        console.warn('Fallback saving customer locally:', err);
-      }
+      // A refused save is an error. It used to fall back to a browser-only customer whose id does not
+      // exist in the database, so every invoice, contract or payment for it then failed.
+      if (error) throw new Error(friendlyDbError(error.message));
+      const saved = mapCustomerRow(data);
+      REAL_SEED_CUSTOMERS.push(saved);
+      return saved;
     }
 
     REAL_SEED_CUSTOMERS.push(newCustomer);
@@ -516,6 +953,172 @@ export const MastersService = {
     return REAL_SEED_CONTRACTS.find((c) => c.id === contractId || contractId.includes(c.id) || (contractId === 'vtl' && c.id === 'b0000000-0000-0000-0000-000000000001') || (contractId === 'school' && c.id === 'b0000000-0000-0000-0000-000000000002'));
   },
 
+  /** Contract terms in force on a date (versioned), from the in-memory cache. */
+  /** All versioned terms cached for a contract (load with loadBillingData / getContractTerms first). */
+  getTermsSync(contractId: string): ContractTerm[] {
+    return REAL_SEED_TERMS.filter((t) => t.contractId === contractId);
+  },
+
+  getTermsForDateSync(contractId: string, date: string): ContractTerm | undefined {
+    return REAL_SEED_TERMS.find((t) => t.contractId === contractId && date >= t.effectiveFrom && date <= t.effectiveTo);
+  },
+
+  getRateCardSync(contractId: string | undefined, vehicleType?: string): RateCard | undefined {
+    return REAL_SEED_RATE_CARDS.find(
+      (rc) =>
+        (contractId ? rc.contractId === contractId : true) &&
+        (!vehicleType || rc.vehicleType.toLowerCase() === vehicleType.toLowerCase())
+    );
+  },
+
+  getVehiclesSync(): Vehicle[] {
+    return [...REAL_SEED_VEHICLES];
+  },
+
+  getDriversSync(): Driver[] {
+    return [...REAL_SEED_DRIVERS];
+  },
+
+  /** Finds an existing driver by phone so a returning vendor-supplied driver keeps documents and flags (4.2b). */
+  async findDriverByPhone(phone: string): Promise<Driver | undefined> {
+    const key = normalisePhone(phone);
+    if (!key) return undefined;
+    const all = await this.getDrivers();
+    return all.find((d) => normalisePhone(d.phone) === key || normalisePhone(d.altPhone1) === key);
+  },
+
+  async saveDriver(input: Partial<Driver> & { name: string; driverType: Driver['driverType'] }): Promise<Driver> {
+    invalidateMasterLists();
+    const existing = input.id ? REAL_SEED_DRIVERS.find((d) => d.id === input.id) : undefined;
+    const driver: Driver = {
+      ...(existing || {}),
+      ...input,
+      id: input.id || crypto.randomUUID(),
+      isActive: input.isActive ?? existing?.isActive ?? true,
+      verificationStatus: input.verificationStatus || existing?.verificationStatus || 'pending_verification',
+      policeClearanceStatus: input.policeClearanceStatus || existing?.policeClearanceStatus || 'not_provided',
+    } as Driver;
+
+    if (isSupabaseConfigured) {
+      // A failed save used to be kept only in this browser, so the profile vanished on reload or on other computers
+      const { data, error } = await supabase.from('drivers').upsert(driverToRow(driver)).select().single();
+      if (error) throw new Error(friendlyDbError(error.message));
+      if (data) Object.assign(driver, mapDriverRow(data));
+    }
+    const idx = REAL_SEED_DRIVERS.findIndex((d) => d.id === driver.id);
+    if (idx >= 0) REAL_SEED_DRIVERS[idx] = driver;
+    else REAL_SEED_DRIVERS.push(driver);
+    return driver;
+  },
+
+  /** Add or edit a vehicle (vehicle master + document expiries, requirements 4.2). */
+  async saveVehicle(input: Partial<Vehicle> & { displayRegNo: string }): Promise<Vehicle> {
+    invalidateMasterLists();
+    const regNo = input.displayRegNo.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    const existing = input.id ? REAL_SEED_VEHICLES.find((v) => v.id === input.id) : undefined;
+    const v: Vehicle = {
+      seats: 5,
+      ownership: 'owned',
+      vehicleType: 'sedan',
+      fuelType: 'diesel',
+      currentOdometer: 0,
+      kmGapThreshold: 15,
+      serviceIntervalKm: 10000,
+      isActive: true,
+      ...(existing || {}),
+      ...input,
+      regNo,
+      id: input.id || crypto.randomUUID(),
+    } as Vehicle;
+    if (isSupabaseConfigured) {
+      const row = {
+        id: v.id,
+        reg_no: v.regNo,
+        display_reg_no: v.displayRegNo,
+        make_model: v.makeModel || null,
+        vehicle_type: v.vehicleType || null,
+        fuel_type: v.fuelType || 'diesel',
+        features: v.features || [],
+        seats: v.seats,
+        ownership: v.ownership,
+        vendor_id: v.ownership === 'owned' ? null : v.vendorId || null,
+        current_odometer: v.currentOdometer || 0,
+        km_gap_threshold: v.kmGapThreshold || 15,
+        service_interval_km: v.serviceIntervalKm || 10000,
+        rc_expiry: v.rcExpiry || null,
+        insurance_expiry: v.insuranceExpiry || null,
+        pollution_expiry: v.pollutionExpiry || null,
+        permit_expiry: v.permitExpiry || null,
+        fitness_expiry: v.fitnessExpiry || null,
+        monthly_emi_amount: v.monthlyEmiAmount ?? null,
+        emi_due_day: v.emiDueDay ?? null,
+        is_active: v.isActive,
+      };
+      const { data, error } = await supabase.from('vehicles').upsert(row).select().single();
+      if (error) throw new Error(/duplicate key/.test(error.message) ? `Vehicle ${v.displayRegNo} is already in the fleet.` : friendlyDbError(error.message));
+      if (data) Object.assign(v, mapVehicleRow(data));
+    }
+    const idx = REAL_SEED_VEHICLES.findIndex((x) => x.id === v.id);
+    if (idx >= 0) REAL_SEED_VEHICLES[idx] = v;
+    else REAL_SEED_VEHICLES.push(v);
+    return v;
+  },
+
+  getVendors(): Promise<Vendor[]> {
+    return sharedList('getVendors', async () => {
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase.from('vendors').select('*').order('name');
+      if (!error && data) return refreshCache(REAL_SEED_VENDORS, data.map(mapVendorRow));
+    }
+    return [...REAL_SEED_VENDORS];
+    });
+  },
+
+  async saveVendor(input: Partial<Vendor> & { name: string }): Promise<Vendor> {
+    invalidateMasterLists();
+    const vendor: Vendor = {
+      vendorType: 'vehicle',
+      isActive: true,
+      ...input,
+      id: input.id || crypto.randomUUID(),
+    } as Vendor;
+    if (isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase
+          .from('vendors')
+          .upsert({
+            id: vendor.id,
+            name: vendor.name,
+            vendor_type: vendor.vendorType,
+            contact_person: vendor.contactPerson || null,
+            phone: vendor.phone || null,
+            email: vendor.email || null,
+            address: vendor.address || null,
+            monthly_rent: vendor.monthlyRent ?? null,
+            km_limit: vendor.noKmLimit ? null : vendor.kmLimit ?? null,
+            alt_contact_person: vendor.altContactPerson || null,
+            alt_phone: vendor.altPhone || null,
+            profit_percent: vendor.profitPercent ?? null,
+            no_km_limit: Boolean(vendor.noKmLimit),
+            additional_km_rate: vendor.additionalKmRate ?? null,
+            maintenance_terms: vendor.maintenanceTerms || null,
+            is_active: vendor.isActive,
+          })
+          .select()
+          .single();
+        if (error) throw error;
+        if (data) Object.assign(vendor, mapVendorRow(data));
+      } catch (err: any) {
+        // A refused save used to be kept only in this browser and vanished on reload
+        throw new Error(friendlyDbError(err?.message || String(err)));
+      }
+    }
+    const idx = REAL_SEED_VENDORS.findIndex((v) => v.id === vendor.id);
+    if (idx >= 0) REAL_SEED_VENDORS[idx] = vendor;
+    else REAL_SEED_VENDORS.push(vendor);
+    return vendor;
+  },
+
   getCustomerSync(customerId: string): Customer | undefined {
     return REAL_SEED_CUSTOMERS.find((c) => c.id === customerId || customerId.includes(c.id) || (customerId === 'vtl' && c.id === 'c0000000-0000-0000-0000-000000000001') || (customerId === 'school' && c.id === 'c0000000-0000-0000-0000-000000000002'));
   },
@@ -523,26 +1126,7 @@ export const MastersService = {
   async getCustomerById(customerId: string): Promise<Customer | undefined> {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase.from('customers').select('*').eq('id', customerId).maybeSingle();
-      if (!error && data) {
-        return {
-          id: data.id,
-          name: data.name,
-          customerType: data.customer_type,
-          billingAddress: data.billing_address,
-          city: data.city,
-          state: data.state,
-          pincode: data.pincode,
-          pan: data.pan,
-          gstin: data.gstin,
-          contactPerson: data.contact_person,
-          phone: data.phone,
-          email: data.email,
-          paymentTermsDays: data.payment_terms_days,
-          defaultSupplierId: data.default_supplier_id,
-          defaultInvoiceFormat: data.default_invoice_format,
-          isActive: data.is_active,
-        };
-      }
+      if (!error && data) return mapCustomerRow(data);
     }
     return this.getCustomerSync(customerId);
   },
@@ -550,27 +1134,13 @@ export const MastersService = {
   async getContractById(contractId: string): Promise<Contract | undefined> {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase.from('contracts').select('*').eq('id', contractId).maybeSingle();
-      if (!error && data) {
-        return {
-          id: data.id,
-          customerId: data.customer_id,
-          supplierId: data.supplier_id,
-          agreementNo: data.agreement_no,
-          agreementDate: data.agreement_date,
-          validFrom: data.valid_from,
-          validTo: data.valid_to,
-          contractKind: data.contract_kind,
-          invoiceFormat: data.invoice_format,
-          pricingModel: data.pricing_model,
-          pricingParams: data.pricing_params || {},
-          status: data.status,
-        };
-      }
+      if (!error && data) return mapContractRow(data);
     }
     return this.getContractSync(contractId);
   },
 
   async createContract(contract: Partial<Contract>): Promise<Contract> {
+    invalidateMasterLists();
     const newContract: Contract = {
       id: contract.id || crypto.randomUUID(),
       customerId: contract.customerId || '',
@@ -584,6 +1154,16 @@ export const MastersService = {
       pricingModel: contract.pricingModel || 'per_trip_package',
       pricingParams: contract.pricingParams || {},
       status: contract.status || 'active',
+      billingStyle: contract.billingStyle,
+      recurrence: contract.recurrence,
+      openEnded: contract.openEnded,
+      vehicleTypeNeeded: contract.vehicleTypeNeeded,
+      driverFacilities: contract.driverFacilities,
+      paymentTerms: contract.paymentTerms,
+      serviceDescription: contract.serviceDescription,
+      placeOfSupply: contract.placeOfSupply,
+      airportTaxAtActuals: contract.airportTaxAtActuals,
+      tollPermitAtActuals: contract.tollPermitAtActuals,
     };
 
     if (isSupabaseConfigured) {
@@ -603,24 +1183,23 @@ export const MastersService = {
             pricing_model: newContract.pricingModel,
             pricing_params: newContract.pricingParams,
             status: newContract.status,
+            billing_style: newContract.billingStyle || (newContract.pricingModel === 'monthly_fixed' ? 'format_a' : 'format_b'),
+            recurrence: newContract.recurrence || 'monthly',
+            open_ended: Boolean(newContract.openEnded),
+            vehicle_type_needed: newContract.vehicleTypeNeeded || null,
+            driver_facilities: newContract.driverFacilities || null,
+            payment_terms: newContract.paymentTerms || null,
+            service_description: newContract.serviceDescription || null,
+            place_of_supply: newContract.placeOfSupply || null,
+            airport_tax_at_actuals: newContract.airportTaxAtActuals ?? true,
+            toll_permit_at_actuals: newContract.tollPermitAtActuals ?? true,
           })
           .select()
           .single();
         if (!error && data) {
-          return {
-            id: data.id,
-            customerId: data.customer_id,
-            supplierId: data.supplier_id,
-            agreementNo: data.agreement_no,
-            agreementDate: data.agreement_date,
-            validFrom: data.valid_from,
-            validTo: data.valid_to,
-            contractKind: data.contract_kind,
-            invoiceFormat: data.invoice_format,
-            pricingModel: data.pricing_model,
-            pricingParams: data.pricing_params,
-            status: data.status,
-          };
+          const saved = mapContractRow(data);
+          REAL_SEED_CONTRACTS.push(saved);
+          return saved;
         }
       } catch (err) {
         console.warn('Fallback saving contract locally:', err);
@@ -631,6 +1210,53 @@ export const MastersService = {
     return newContract;
   },
 
+  /** Renew / revise / close a contract (requirements 4.1a: "a contract can be renewed, revised, or closed"). */
+  async updateContract(id: string, patch: Partial<Contract>): Promise<Contract | undefined> {
+    invalidateMasterLists();
+    const idx = REAL_SEED_CONTRACTS.findIndex((c) => c.id === id);
+    if (idx >= 0) REAL_SEED_CONTRACTS[idx] = { ...REAL_SEED_CONTRACTS[idx], ...patch };
+    if (isSupabaseConfigured) {
+      const row: Record<string, any> = {};
+      if (patch.validTo !== undefined) row.valid_to = patch.validTo;
+      if (patch.validFrom !== undefined) row.valid_from = patch.validFrom;
+      if (patch.status !== undefined) row.status = patch.status;
+      if (patch.agreementNo !== undefined) row.agreement_no = patch.agreementNo;
+      if (patch.agreementDate !== undefined) row.agreement_date = patch.agreementDate;
+      if (patch.serviceDescription !== undefined) row.service_description = patch.serviceDescription;
+      if (patch.placeOfSupply !== undefined) row.place_of_supply = patch.placeOfSupply;
+      if (patch.billingStyle !== undefined) row.billing_style = patch.billingStyle;
+      if (Object.keys(row).length > 0) {
+        const { data, error } = await supabase.from('contracts').update(row).eq('id', id).select().maybeSingle();
+        if (error) throw new Error(error.message);
+        if (data) {
+          const mapped = mapContractRow(data);
+          if (idx >= 0) REAL_SEED_CONTRACTS[idx] = mapped;
+          return mapped;
+        }
+      }
+    }
+    return idx >= 0 ? REAL_SEED_CONTRACTS[idx] : undefined;
+  },
+
+  /**
+   * Loads everything an invoice for this contract is priced from (customer, contract, versioned terms,
+   * rate cards) into the caches the sync getters read. Without this, contracts created in the app were
+   * priced from stale seed data: a blank customer, ignored terms and ₹0 per-trip rates.
+   */
+  async loadBillingData(contractId: string): Promise<void> {
+    await Promise.all([this.getCustomers(), this.getContracts()]);
+    await this.getContractTerms(contractId);
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase.from('rate_cards').select('*').eq('contract_id', contractId);
+      if (!error && data) {
+        for (let i = REAL_SEED_RATE_CARDS.length - 1; i >= 0; i--) {
+          if (REAL_SEED_RATE_CARDS[i].contractId === contractId) REAL_SEED_RATE_CARDS.splice(i, 1);
+        }
+        REAL_SEED_RATE_CARDS.push(...data.map(mapRateCardRow));
+      }
+    }
+  },
+
   async getContractTerms(contractId: string): Promise<ContractTerm[]> {
     if (isSupabaseConfigured) {
       const { data, error } = await supabase
@@ -639,23 +1265,14 @@ export const MastersService = {
         .eq('contract_id', contractId)
         .order('effective_from', { ascending: false });
       if (!error && data && data.length > 0) {
-        return data.map((d: any) => ({
-          id: d.id,
-          contractId: d.contract_id,
-          effectiveFrom: d.effective_from,
-          effectiveTo: d.effective_to,
-          fixedAmount: Number(d.fixed_amount || 0),
-          includedKm: Number(d.included_km || 0),
-          includedHoursPerDay: Number(d.included_hours_per_day || 0),
-          extraHourRate: Number(d.extra_hour_rate || 0),
-          extraKmRate: Number(d.extra_km_rate || 0),
-          nightBata: Number(d.night_bata || 0),
-          outstationBata: Number(d.outstation_bata || 0),
-          workingDays: Number(d.working_days || 30),
-          extraDayRate: Number(d.extra_day_rate || 0),
-          roundingMode: d.rounding_mode || 'down',
-          gstMode: d.gst_mode || 'disabled',
-        }));
+        const mapped = data.map(mapTermRow);
+        // The database is the source of truth for this contract: replace its cached (seed) versions
+        // entirely, otherwise seed and database copies of the same term were both kept.
+        for (let i = REAL_SEED_TERMS.length - 1; i >= 0; i--) {
+          if (REAL_SEED_TERMS[i].contractId === contractId) REAL_SEED_TERMS.splice(i, 1);
+        }
+        REAL_SEED_TERMS.push(...mapped);
+        return mapped;
       }
     }
     return REAL_SEED_TERMS.filter((t) => t.contractId === contractId);
