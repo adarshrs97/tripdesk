@@ -37,6 +37,12 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveInFlight = useRef(false);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const startAnother = () => {
+    if (editorDirty && !window.confirm('You have unsaved changes. Start another itinerary and lose them?')) return;
+    setEditorDirty(false);
+    setStep('start'); setReady(null); setDraft(null); setPick(null);
+  };
 
   useEffect(() => {
     if (!pick) return;
@@ -181,10 +187,10 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
               todo={<>Press <b>Print / Save PDF</b>, <b>WhatsApp</b> or <b>Email</b>. When you have sent it, press <b>Mark sent</b>.</>}
               next="You are done. You can start another itinerary any time." />
           )}
-          <ItineraryEditor itinerary={ready} onChange={setReady} readOnly={step === 'share'} />
+          <ItineraryEditor itinerary={ready} onChange={setReady} readOnly={step === 'share'} onDirtyChange={setEditorDirty} />
           <div className="flex justify-between gap-2">
             {step === 'review' ? (
-              <button type="button" onClick={() => { setStep('start'); setReady(null); setDraft(null); setPick(null); }}
+              <button type="button" onClick={startAnother}
                 className="px-4 py-2 text-sm rounded-lg border border-line bg-white text-ink">Start another itinerary</button>
             ) : (
               <button type="button" onClick={() => setStep('review')} className="px-4 py-2 text-sm rounded-lg border border-line bg-white text-ink">Back to editing</button>
@@ -192,7 +198,7 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
             {step === 'review' ? (
               <button type="button" onClick={() => setStep('share')} className="px-5 py-2 text-sm font-semibold rounded-lg bg-brand text-white">Next: share</button>
             ) : (
-              <button type="button" onClick={() => { setStep('start'); setReady(null); setDraft(null); setPick(null); }}
+              <button type="button" onClick={startAnother}
                 className="px-5 py-2 text-sm font-semibold rounded-lg bg-brand text-white">Start another itinerary</button>
             )}
           </div>

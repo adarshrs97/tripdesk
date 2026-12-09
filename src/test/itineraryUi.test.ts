@@ -120,7 +120,7 @@ describe('applyAiReply', () => {
 });
 
 describe('undoView', () => {
-  it('undo restores previous content: shows undo only with history', () => {
+  it('shows the Undo button only when there is history', () => {
     expect(undoView({ history: [] } as never)).toBe(false);
     expect(undoView({ history: [ids(1)] } as never)).toBe(true);
   });

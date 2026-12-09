@@ -37,7 +37,7 @@ export const ShareBar: React.FC<Props> = ({ itinerary, content, brand, dirty, sa
   useEffect(() => {
     DispatchService.getQuotes()
       .then((qs) => setQuotes(qs.filter((q) => q.supplierId === itinerary.supplierId)))
-      .catch(() => setQuotes([]));
+      .catch((e) => { setQuotes([]); setError(`Could not load quotes to link: ${e instanceof Error ? e.message : String(e)}`); });
   }, [itinerary.supplierId]);
 
   const copy = async (text: string, okMsg: string) => {
@@ -51,9 +51,10 @@ export const ShareBar: React.FC<Props> = ({ itinerary, content, brand, dirty, sa
 
   const whatsapp = async (index: number) => {
     const s = whatsappShare(parts, index);
+    // Open before any await so popup blockers treat it as part of the click.
+    if (index === 0) window.open(s.url, '_blank', 'noopener,noreferrer');
     await copy(s.text, s.next !== null ? `${s.label}. Send it, then press "Copy part ${s.next + 1}".` : `${s.label}. Paste it into WhatsApp.`);
     setNextPart(s.next);
-    if (index === 0) window.open(s.url, '_blank', 'noopener,noreferrer');
   };
 
   const email = async () => {
@@ -88,7 +89,7 @@ export const ShareBar: React.FC<Props> = ({ itinerary, content, brand, dirty, sa
         <span className="flex-1" />
         <button type="button" disabled={saving || !dirty} onClick={onSave} className={`${btn} bg-brand text-white`}><Save className="w-4 h-4" /> {saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>
         <button type="button" disabled={saving || itinerary.status === 'sent'} onClick={onMarkSent} className={`${btn} bg-white border border-line text-ink`}>
-          <Send className="w-4 h-4" /> {itinerary.status === 'sent' ? 'Sent' : 'Mark sent'}
+          <Send className="w-4 h-4" /> {itinerary.status === 'sent' ? 'Sent' : dirty ? 'Save & mark sent' : 'Mark sent'}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">

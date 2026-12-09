@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2 } from 'lucide-react';
 import { useSuppliers } from '../../context/SupplierContext';
 import { Itinerary, ItineraryContent } from '../../engine/itinerary/types';
@@ -14,9 +14,11 @@ interface Props {
   onChange: (it: Itinerary) => void;
   /** Read-only preview (share step). */
   readOnly?: boolean;
+  /** Told whether there are unsaved edits. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-export const ItineraryEditor: React.FC<Props> = ({ itinerary, onChange, readOnly }) => {
+export const ItineraryEditor: React.FC<Props> = ({ itinerary, onChange, readOnly, onDirtyChange }) => {
   const { suppliers, activeSupplier } = useSuppliers();
   const supplier = suppliers.find((s) => s.id === itinerary.supplierId) ?? activeSupplier;
   const brand = useMemo(() => brandFrom(supplier), [supplier]);
@@ -25,6 +27,7 @@ export const ItineraryEditor: React.FC<Props> = ({ itinerary, onChange, readOnly
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  useEffect(() => { onDirtyChange?.(!!draft); }, [draft, onDirtyChange]);
 
   const content = draft ?? itinerary.content;
   if (!content) return <div className="text-sm text-ink-soft">This itinerary has no content yet.</div>;
@@ -60,7 +63,7 @@ export const ItineraryEditor: React.FC<Props> = ({ itinerary, onChange, readOnly
         {!readOnly && <span className="text-ink-soft">Tip: click any text to change it. Use ✨ buttons to let Claude rewrite a part.</span>}
         <span className="flex-1" />
         {undoView(itinerary) && (
-          <button type="button" disabled={saving} onClick={() => run(() => ItineraryService.undo(itinerary.id))}
+          <button type="button" disabled={saving} onClick={() => { if (draft && !window.confirm('You have unsaved changes. Undo will throw them away and go back to the last saved version. Continue?')) return; run(() => ItineraryService.undo(itinerary.id)); }}
             className="px-3 py-1.5 rounded-lg border border-line bg-white text-ink font-semibold flex items-center gap-1 disabled:opacity-40">
             <Undo2 className="w-3.5 h-3.5" /> Undo last saved change
           </button>
