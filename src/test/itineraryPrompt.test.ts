@@ -40,6 +40,7 @@ describe('itinerary prompts', () => {
   it('create prompt never contains ₹ or digits from a phone in inputs', () => {
     const p = buildCreatePrompt(inputs({ mustInclude: 'call 9876543210 or a@b.com', rawText: 'x' }), company);
     expect(p).not.toContain('₹');
+    expect(buildCreatePrompt(inputs({ mode: 'text', rawText: 'budget ₹5,000 call 98765 43210' }), company)).not.toMatch(/₹|5,000|98765/);
     expect(p).not.toContain('9876543210');
     expect(p).not.toContain('a@b.com');
   });
@@ -59,7 +60,7 @@ describe('itinerary prompts', () => {
     const c = content();
     const p = buildEditPrompt(c, { kind: 'day', dayId: c.days[1].id }, 'more relaxed, call 9876543210');
     expect(p).toContain('"replace": "day"');
-    expect(p).toContain('"day": 2');
+    expect(p).toMatch(/"replace": "day",\s*"day": 2,/);
     expect(p).not.toContain(c.days[0].id);
     expect(p).not.toContain('9876543210');
   });
@@ -75,5 +76,32 @@ describe('itinerary prompts', () => {
   it('continue and fix prompts', () => {
     expect(buildContinuePrompt(content(), [3, 4])).toContain('3, 4');
     expect(buildFixPrompt()).toContain('only one');
+  });
+
+  it('edit and continue prompts scrub content strings', () => {
+    const c = content();
+    c.days[0].items[0].detail = 'ask Raj on 9876543210';
+    c.notes = ['Cab costs ₹500 extra, Rs. 1,200 more'];
+    const e = buildEditPrompt(c, { kind: 'whole' }, 'x');
+    const k = buildContinuePrompt(c, [3]);
+    for (const p of [e, k, buildEditPrompt(c, { kind: 'day', dayId: c.days[0].id }, 'x')]) {
+      expect(p.match(/9876543210|₹|500|1,200/)?.[0] ?? null).toBeNull();
+    }
+  });
+
+  it('unknown dayId throws', () => {
+    expect(() => buildEditPrompt(content(), { kind: 'day', dayId: 'nope' }, 'x')).toThrow('That day no longer exists');
+  });
+
+  it('phone matcher leaves dates and counts alone', () => {
+    expect(removePersonalData('arrive 2026-12-05 25 pax')).toBe('arrive 2026-12-05 25 pax');
+    expect(removePersonalData('9876543210 2 adults')).toBe('2 adults');
+    expect(findPersonalData('+91 98765 43210').phones).toEqual(['+91 98765 43210']);
+  });
+
+  it('fix prompt matches kind', () => {
+    expect(buildFixPrompt()).toContain('schemaVersion');
+    expect(buildFixPrompt('day')).toContain('"replace": "day"');
+    expect(buildFixPrompt('section')).toContain('"replace": "section"');
   });
 });

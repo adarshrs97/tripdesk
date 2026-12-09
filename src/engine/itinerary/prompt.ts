@@ -4,14 +4,14 @@ import { ItineraryContent, ItineraryInputs, SectionKey, StrippedContent, stripId
 
 export const PROMPT_VERSION = 1;
 
-const PHONE_RE = /\+?\d[\d\s\-().]{8,}\d/g;
+// Indian-style phone shapes only: 10 digits, or groups 5-5 / 3-3-4 / 4-3-3 with single space or hyphen, optional +CC.
+const PHONE_RE = /(?<![\d-])(?:\+\d{1,3}[ -]?)?(?:\d{10}|\d{5}[ -]\d{5}|\d{3}[ -]\d{3}[ -]\d{4}|\d{4}[ -]\d{3}[ -]\d{3})(?!\d)/g;
+const PRICE_RE = /(?:₹|\bRs\.?|\bINR)\s*\d[\d,]*(?:\.\d+)?/gi;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const digitCount = (s: string) => s.replace(/\D/g, '').length;
-const isPhone = (s: string) => { const n = digitCount(s); return n >= 10 && n <= 13; };
 
 export function findPersonalData(text: string): { phones: string[]; emails: string[] } {
   return {
-    phones: (text.match(PHONE_RE) ?? []).filter(isPhone),
+    phones: text.match(PHONE_RE) ?? [],
     emails: text.match(EMAIL_RE) ?? [],
   };
 }
@@ -19,7 +19,7 @@ export function findPersonalData(text: string): { phones: string[]; emails: stri
 export function removePersonalData(text: string): string {
   return text
     .replace(EMAIL_RE, '')
-    .replace(PHONE_RE, (m) => (isPhone(m) ? '' : m))
+    .replace(PHONE_RE, '')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
@@ -61,7 +61,19 @@ const RULES = `Rules:
 
 const OUTPUT = 'Reply with only one ```json code block and nothing else.';
 
-const clean = (s?: string) => (s ? removePersonalData(s) : '');
+/** Removes phones, emails and price text. */
+const scrub = (s: string) => removePersonalData(s.replace(PRICE_RE, ''));
+const clean = (s?: string) => (s ? scrub(s) : '');
+
+function scrubDeep<T>(v: T): T {
+  if (typeof v === 'string') return scrub(v) as unknown as T;
+  if (Array.isArray(v)) return v.map(scrubDeep) as unknown as T;
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x)])) as T;
+  }
+  return v;
+}
+const stripScrubbed = (c: ItineraryContent): StrippedContent => scrubDeep(stripIds(c));
 
 function line(label: string, v: string | number | undefined): string {
   return v === undefined || v === '' ? '' : `- ${label}: ${v}\n`;
@@ -98,7 +110,7 @@ function describeInputs(i: ItineraryInputs): string {
 
 export function buildCreatePrompt(inputs: ItineraryInputs, company: { name: string; phone?: string }): string {
   // company.phone is intentionally not used: prompts carry no phone numbers.
-  return `You are a premium Kerala and South India tour writer at ${removePersonalData(company.name)}. Write a day-by-day itinerary for a customer.
+  return `You are a premium Kerala and South India tour writer at ${clean(company.name)}. Write a day-by-day itinerary for a customer.
 
 ${describeInputs(inputs)}
 ${RULES}
@@ -123,14 +135,15 @@ export function buildEditPrompt(
   scope: { kind: 'whole' } | { kind: 'day'; dayId: string } | { kind: 'section'; section: SectionKey },
   instruction: string,
 ): string {
-  const stripped: StrippedContent = stripIds(content);
-  const ask = removePersonalData(instruction);
+  const stripped = stripScrubbed(content);
+  const ask = clean(instruction);
   const head = 'You are a premium Kerala and South India tour writer. Below is an existing itinerary as JSON, followed by a change request.';
   const json = JSON.stringify(stripped, null, 2);
 
   if (scope.kind === 'day') {
     const day = content.days.find((d) => d.id === scope.dayId);
-    const n = day ? day.day : 1;
+    if (!day) throw new Error('That day no longer exists');
+    const n = day.day;
     return `${head}
 
 Current itinerary (for context):
@@ -146,7 +159,7 @@ Return only Day ${n}, rewritten, in exactly this shape. Keep "day": ${n}:
 {
   "replace": "day",
   "day": ${n},
-  "data": { "day": ${n}, "title": "string", "theme": "string (optional)", "overnight": "string (optional)", "items": [ { "time": "HH:MM (optional)", "title": "string", "detail": "string (optional)", "type": "travel | sight | meal | activity | stay | free" } ], "driveNote": "string (optional)", "tip": "string (optional)" }
+  "data": { "day": ${n}, "date": "YYYY-MM-DD (optional)", "title": "string", "theme": "string (optional)", "overnight": "string (optional)", "items": [ { "time": "HH:MM (optional)", "title": "string", "detail": "string (optional)", "type": "travel | sight | meal | activity | stay | free" } ], "driveNote": "string (optional)", "tip": "string (optional)" }
 }
 
 ${OUTPUT}`;
@@ -192,7 +205,7 @@ ${OUTPUT}`;
 }
 
 export function buildContinuePrompt(content: ItineraryContent, missingDays: number[]): string {
-  const stripped = stripIds(content);
+  const stripped = stripScrubbed(content);
   const list = missingDays.join(', ');
   return `Your last reply was cut off. Here is the itinerary so far as JSON:
 \`\`\`json
@@ -211,10 +224,24 @@ Keep each day short so the reply is not cut off.
 ${OUTPUT}`;
 }
 
-export function buildFixPrompt(): string {
-  return `I could not read your last reply. Please send the itinerary again in the correct format: valid JSON matching the schema below, with straight double quotes and no trailing commas.
+const DAY_SHAPE = `{
+  "replace": "day",
+  "day": 1,
+  "data": { "day": 1, "date": "YYYY-MM-DD (optional)", "title": "string", "theme": "string (optional)", "overnight": "string (optional)", "items": [ { "time": "HH:MM (optional)", "title": "string", "detail": "string (optional)", "type": "travel | sight | meal | activity | stay | free" } ], "driveNote": "string (optional)", "tip": "string (optional)" }
+}`;
 
-${SCHEMA}
+const SECTION_PATCH = `{
+  "replace": "section",
+  "section": "highlights | inclusions | exclusions | packingTips | notes | summary",
+  "data": ["string"] (or "string" for summary)
+}`;
+
+export function buildFixPrompt(kind: 'full' | 'day' | 'section' = 'full'): string {
+  const shape = kind === 'day' ? DAY_SHAPE : kind === 'section' ? SECTION_PATCH : SCHEMA;
+  const what = kind === 'full' ? 'the itinerary' : kind === 'day' ? 'the day (use the same day number as before)' : 'the section';
+  return `I could not read your last reply. Please send ${what} again in the correct format: valid JSON matching the shape below, with straight double quotes and no trailing commas.
+
+${shape}
 
 ${OUTPUT}`;
 }
