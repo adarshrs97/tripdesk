@@ -53,7 +53,14 @@ export const TripInputsStep: React.FC<Props> = ({ inputs, onChange, onBack, onNe
         <textarea className={`${inputCls} min-h-[220px] text-sm`} value={inputs.rawText ?? ''}
           placeholder="e.g. 6 days Kochi to Trivandrum for a family of 4, likes nature and backwaters, relaxed pace, 3-star hotels"
           onChange={(e) => set('rawText', e.target.value)} />
-      ) : (
+      ) : null}
+      {inputs.mode === 'text' && (
+        <label className="flex items-center gap-2 text-xs text-ink">
+          <input type="checkbox" checked={inputs.includeGuestName} onChange={(e) => set('includeGuestName', e.target.checked)} />
+          Include guest name in the message to Claude (leave unticked to keep names out)
+        </label>
+      )}
+      {inputs.mode !== 'text' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
           {text('start', 'Start place *', 'Kochi')}
           {text('end', 'End place', 'Trivandrum')}

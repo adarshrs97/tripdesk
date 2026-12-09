@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileEdit, MessageSquareText, FileText, Copy as CopyIcon, Map as MapIcon } from 'lucide-react';
 import { useSuppliers } from '../../context/SupplierContext';
 import { DispatchService } from '../../services/dispatchService';
@@ -10,9 +10,10 @@ import { GuideBox } from './GuideBox';
 import { TripInputsStep } from './TripInputsStep';
 import { CopyPromptStep } from './CopyPromptStep';
 import { PasteReplyStep } from './PasteReplyStep';
+import { ItineraryEditor } from './ItineraryEditor';
 import { personalDataWarning, scrubInputs } from './wizardLogic';
 
-type Step = 'start' | 'inputs' | 'copy' | 'paste' | 'review';
+type Step = 'start' | 'inputs' | 'copy' | 'paste' | 'review' | 'share';
 type StartPick = null | 'quote' | 'duplicate';
 
 const blankInputs = (mode: 'form' | 'text'): ItineraryInputs => ({ mode, interests: [], includeGuestName: false });
@@ -35,6 +36,7 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
   const [loadingList, setLoadingList] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const saveInFlight = useRef(false);
 
   useEffect(() => {
     if (!pick) return;
@@ -79,6 +81,9 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
     }
   };
   const save = async (content: ItineraryContent) => {
+    // Guard against a double-click creating two rows before React re-renders with saving=true.
+    if (saveInFlight.current) return;
+    saveInFlight.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -89,6 +94,7 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   };
@@ -164,23 +170,32 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
         <PasteReplyStep inputs={inputs} saving={saving} error={error} onBack={() => setStep('copy')} onSave={save} />
       )}
 
-      {step === 'review' && ready && (
+      {(step === 'review' || step === 'share') && ready && (
         <div className="space-y-4">
-          <GuideBox step={5} title="Review your itinerary"
-            todo="Your itinerary is saved. Check the summary below."
-            next="Editing, printing and sharing are coming here soon." />
-          <div className="rounded-xl border border-line bg-white p-4 space-y-2 text-sm">
-            <div className="text-xs font-mono text-ink-soft">{ready.number}</div>
-            <div className="text-lg font-bold text-ink">{ready.content?.title ?? ready.title}</div>
-            {ready.content?.tagline && <div className="italic text-ink-soft">{ready.content.tagline}</div>}
-            {ready.content && (
-              <ol className="list-decimal pl-5 space-y-0.5">
-                {ready.content.days.map((d) => <li key={d.id}>{d.title}{d.overnight ? ` (overnight: ${d.overnight})` : ''}</li>)}
-              </ol>
+          {step === 'review' ? (
+            <GuideBox step={5} title="Check and polish your itinerary"
+              todo={<>Click any text to change it. Use the arrows to reorder days and stops. Press <b>✨ Edit with AI</b> to let Claude rewrite a day, a section or the whole trip. Press <b>Save changes</b> when done.</>}
+              next="Share it: print or save as PDF, send on WhatsApp or by email." />
+          ) : (
+            <GuideBox step={6} title="Share it with the guest"
+              todo={<>Press <b>Print / Save PDF</b>, <b>WhatsApp</b> or <b>Email</b>. When you have sent it, press <b>Mark sent</b>.</>}
+              next="You are done. You can start another itinerary any time." />
+          )}
+          <ItineraryEditor itinerary={ready} onChange={setReady} readOnly={step === 'share'} />
+          <div className="flex justify-between gap-2">
+            {step === 'review' ? (
+              <button type="button" onClick={() => { setStep('start'); setReady(null); setDraft(null); setPick(null); }}
+                className="px-4 py-2 text-sm rounded-lg border border-line bg-white text-ink">Start another itinerary</button>
+            ) : (
+              <button type="button" onClick={() => setStep('review')} className="px-4 py-2 text-sm rounded-lg border border-line bg-white text-ink">Back to editing</button>
+            )}
+            {step === 'review' ? (
+              <button type="button" onClick={() => setStep('share')} className="px-5 py-2 text-sm font-semibold rounded-lg bg-brand text-white">Next: share</button>
+            ) : (
+              <button type="button" onClick={() => { setStep('start'); setReady(null); setDraft(null); setPick(null); }}
+                className="px-5 py-2 text-sm font-semibold rounded-lg bg-brand text-white">Start another itinerary</button>
             )}
           </div>
-          <button type="button" onClick={() => { setStep('start'); setReady(null); setDraft(null); setPick(null); }}
-            className="px-4 py-2 text-sm rounded-lg border border-line bg-white text-ink">Start another itinerary</button>
         </div>
       )}
     </div>

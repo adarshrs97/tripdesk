@@ -48,7 +48,7 @@ export const PasteReplyStep: React.FC<Props> = ({ inputs, saving, error, onBack,
       <textarea value={text} placeholder="Paste Claude's reply here…"
         className="w-full min-h-[240px] px-3 py-2 border border-line rounded-lg font-mono text-xs focus:border-brand focus:outline-none bg-white"
         onChange={(e) => setText(e.target.value)}
-        onPaste={(e) => { const t = e.clipboardData.getData('text'); setTimeout(() => read(t), 0); }} />
+        onPaste={(e) => { const el = e.currentTarget; setTimeout(() => read(el.value), 0); }} />
       <button type="button" onClick={() => read(text)} className="px-4 py-2 text-sm font-semibold rounded-lg border border-brand text-brand bg-white">Read reply</button>
 
       {outcome?.kind === 'full' && (

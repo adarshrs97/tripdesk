@@ -71,3 +71,122 @@ describe('scrubInputs', () => {
     expect(i.rawText).toContain('5 days');
   });
 });
+
+// ---- Task 8: editor logic ----
+import {
+  applyAiReply, whatsappShare, mailtoFor, moveDay, addDay, removeDay, moveItem, addItem, removeItem, undoView, brandFrom,
+} from '../components/itinerary/editorLogic';
+import { withIds, ItineraryContent } from '../engine/itinerary/types';
+
+const ids = (n: number): ItineraryContent => withIds(content(n) as unknown as ItineraryContent);
+
+describe('applyAiReply', () => {
+  it('edit day with AI replaces only that day', () => {
+    const c = ids(3);
+    const target = c.days[1];
+    const reply = fence({ replace: 'day', day: 2, data: { day: 2, title: 'Boat ride day', items: [{ title: 'Boat', type: 'activity' }] } });
+    const r = applyAiReply(c, { kind: 'day', dayId: target.id }, reply);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.content.days[1].title).toBe('Boat ride day');
+    expect(r.content.days[1].id).toBe(target.id);
+    expect(r.content.days[0]).toEqual(c.days[0]);
+    expect(r.content.days[2]).toEqual(c.days[2]);
+  });
+  it('reports a deleted day plainly', () => {
+    const c = ids(2);
+    const reply = fence({ replace: 'day', day: 2, data: { day: 2, title: 'x', items: [] } });
+    const r = applyAiReply(c, { kind: 'day', dayId: 'gone' }, reply);
+    expect(r).toEqual({ ok: false, message: 'That day no longer exists' });
+  });
+  it('section patch replaces the section', () => {
+    const r = applyAiReply(ids(2), { kind: 'section', section: 'highlights' }, fence({ replace: 'section', section: 'highlights', data: ['A', 'B'] }));
+    expect(r.ok && r.content.highlights).toEqual(['A', 'B']);
+  });
+  it('rejects a full reply for a day scope and a patch for whole', () => {
+    const c = ids(2);
+    expect(applyAiReply(c, { kind: 'day', dayId: c.days[0].id }, fence(content(2))).ok).toBe(false);
+    expect(applyAiReply(c, { kind: 'whole' }, fence({ replace: 'section', section: 'notes', data: [] })).ok).toBe(false);
+  });
+  it('whole reply replaces content and may change day count, with ids', () => {
+    const r = applyAiReply(ids(2), { kind: 'whole' }, fence(content(4)));
+    expect(r.ok).toBe(true);
+    if (r.ok) { expect(r.content.days).toHaveLength(4); expect(r.content.days.every((d) => d.id && d.items.every((i) => i.id))).toBe(true); }
+  });
+  it('unreadable text gives a message', () => {
+    const r = applyAiReply(ids(1), { kind: 'whole' }, 'hello');
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe('undoView', () => {
+  it('undo restores previous content: shows undo only with history', () => {
+    expect(undoView({ history: [] } as never)).toBe(false);
+    expect(undoView({ history: [ids(1)] } as never)).toBe(true);
+  });
+});
+
+describe('whatsappShare', () => {
+  it('whatsapp button copies part 1 of n', () => {
+    const parts = ['one & two (1/2)', 'three (2/2)'];
+    const r = whatsappShare(parts, 0);
+    expect(r.text).toBe(parts[0]);
+    expect(r.url).toBe('https://wa.me/?text=' + encodeURIComponent(parts[0]));
+    expect(r.next).toBe(1);
+    expect(r.label).toBe('Copied part 1 of 2');
+    expect(whatsappShare(parts, 1).next).toBeNull();
+  });
+});
+
+describe('mailtoFor', () => {
+  it('encodes short bodies into the link', () => {
+    const r = mailtoFor('Kerala & more', 'Hi\nthere');
+    expect(r.copyBody).toBe(false);
+    expect(r.href).toBe(`mailto:?subject=${encodeURIComponent('Kerala & more')}&body=${encodeURIComponent('Hi\nthere')}`);
+  });
+  it('copies long bodies instead', () => {
+    const r = mailtoFor('S', 'x'.repeat(2000));
+    expect(r.copyBody).toBe(true);
+    expect(r.href).toBe(`mailto:?subject=S&body=${encodeURIComponent('Body copied — paste it here')}`);
+  });
+});
+
+describe('day and item helpers', () => {
+  it('moveDay swaps, renumbers and keeps ids', () => {
+    const c = ids(3);
+    const m = moveDay(c, 0, 1);
+    expect(m.days.map((d) => d.id)).toEqual([c.days[1].id, c.days[0].id, c.days[2].id]);
+    expect(m.days.map((d) => d.day)).toEqual([1, 2, 3]);
+    expect(moveDay(c, 0, -1)).toBe(c);
+  });
+  it('addDay / removeDay renumber and keep trip counts', () => {
+    const c = ids(2);
+    const a = addDay(c, 0);
+    expect(a.days).toHaveLength(3);
+    expect(a.days[1].id).toBeTruthy();
+    expect(a.days.map((d) => d.day)).toEqual([1, 2, 3]);
+    expect(a.trip.days).toBe(3);
+    expect(a.days[0].id).toBe(c.days[0].id);
+    const r = removeDay(a, a.days[0].id);
+    expect(r.days.map((d) => d.day)).toEqual([1, 2]);
+    expect(r.trip.days).toBe(2);
+    expect(r.trip.nights).toBe(1);
+  });
+  it('item helpers keep ids', () => {
+    const c = ids(1);
+    const d = c.days[0].id;
+    const a = addItem(c, d);
+    expect(a.days[0].items).toHaveLength(2);
+    const firstId = a.days[0].items[0].id;
+    const m = moveItem(a, d, 0, 1);
+    expect(m.days[0].items[1].id).toBe(firstId);
+    const r = removeItem(m, d, firstId);
+    expect(r.days[0].items.map((i) => i.id)).not.toContain(firstId);
+  });
+});
+
+describe('brandFrom', () => {
+  it('maps supplier profile', () => {
+    expect(brandFrom({ tradeName: 'X', phone: '1', email: '', logoUrl: undefined } as never)).toEqual({ name: 'X', phone: '1', email: undefined, logoUrl: undefined });
+  });
+});
