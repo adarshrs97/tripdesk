@@ -20,7 +20,7 @@ import {
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
-  onNavigate: (view: ViewId) => void;
+  onNavigate: (view: ViewId) => boolean | void;
 }
 
 interface CommandItem {
@@ -49,7 +49,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (!isOpen) return;
     let alive = true;
     const go = (view: ViewId, hash?: string) => () => {
-      onNavigate(view);
+      if (onNavigate(view) === false) return; // stayed to keep unsaved changes
       if (hash) window.location.hash = hash;
       onClose();
     };

@@ -69,6 +69,11 @@ const AppContent: React.FC = () => {
       // Strip "?token=…" style parameters, same as on first load
       const hash = window.location.hash.replace('#', '').split('?')[0] as ViewId;
       if (hash && hash !== currentView) {
+        // Leaving with unsaved itinerary edits: ask first, and put the address back if they stay
+        if (!confirmLeave()) {
+          history.replaceState(null, '', `#${currentView}`);
+          return;
+        }
         setCurrentView(hash);
       }
     };
@@ -76,10 +81,11 @@ const AppContent: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [currentView]);
 
-  const handleNavigate = (view: ViewId) => {
-    if (view !== currentView && !confirmLeave()) return;
+  const handleNavigate = (view: ViewId): boolean => {
+    if (view !== currentView && !confirmLeave()) return false;
     window.location.hash = view;
     setCurrentView(view);
+    return true;
   };
 
   const renderView = () => {
@@ -286,7 +292,7 @@ const AppContent: React.FC = () => {
       {isCommandPaletteOpen && <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onNavigate={setCurrentView}
+        onNavigate={handleNavigate}
       />}
 
       {/* First-Run Setup Wizard */}
