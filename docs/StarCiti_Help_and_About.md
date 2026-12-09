@@ -255,6 +255,30 @@ Takes data from: Enquiries, Tariffs and rate cards, Activity master.
 
 Feeds into: Bookings, Contracts (long-term), Lost-quote report.
 
+### Itinerary Builder
+
+_Menu: Customers → Itinerary Builder · Used by: Sales._
+
+Write a beautiful day-by-day itinerary with Claude: fill in the trip, copy one message to claude.ai, paste the reply back. All your saved itineraries are listed here.
+
+Steps:
+
+1. The page opens on your saved itineraries. Search by title, number, place or tag. Press Open to edit one, Duplicate to copy it, or Mark as template to keep it as a starting point. Only an admin can Delete.
+2. Press New itinerary and choose how to start: a form, free text, an existing quote, or a copy of an earlier itinerary. On a saved quote you can also press Create itinerary from this quote.
+3. Fill in the trip details. Never type customer phone numbers or emails; the app warns you if you do.
+4. Press Copy for Claude, open claude.ai, paste and press Enter.
+5. When Claude finishes, press Copy on its code box and paste the reply back here. The itinerary is saved.
+6. Check it, click any text to change it, use Edit with AI to let Claude rewrite a part, then press Save changes.
+7. Share it: Print / Save PDF, WhatsApp or Email. Press Mark sent once it has gone to the guest.
+
+Takes data from: Quotes.
+
+Feeds into: Quotes (linked itineraries).
+
+> Tip: If Claude stops early, use Copy continue prompt and paste the new reply.
+> Tip: Prices never belong in an itinerary; use Remove prices if Claude adds any.
+> Tip: Press Ctrl+K and type a place, title or number to jump straight to an itinerary.
+
 ### Bookings
 
 _Menu: Customers → Bookings · Used by: Dispatch and accounts._

@@ -3,7 +3,9 @@ import { ViewId } from '../../types';
 import { useSuppliers } from '../../context/SupplierContext';
 import { MastersService } from '../../services/mastersService';
 import { DispatchService } from '../../services/dispatchService';
-import { Users, User, FileText, Truck } from 'lucide-react';
+import { ItineraryService } from '../../services/itineraryService';
+import { searchText } from '../itinerary/libraryLogic';
+import { Users, User, FileText, Truck, Map as MapIcon } from 'lucide-react';
 import {
   Search,
   BookOpen,
@@ -59,7 +61,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       DispatchService.getQuotes(),
       DispatchService.getBookings(),
       DispatchService.getEnquiries(),
-    ]).then(([cu, ve, dr, vn, qu, bk, en]) => {
+      ItineraryService.list(),
+    ]).then(([cu, ve, dr, vn, qu, bk, en, itn]) => {
       if (!alive) return;
       const val = <T,>(r: PromiseSettledResult<T[]>) => (r.status === 'fulfilled' ? r.value : []);
       const list: RecordHit[] = [
@@ -71,6 +74,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         ...val(bk).map((b) => ({ id: `bk-${b.id}`, title: `${b.bookingNumber} · ${b.customerName}`, category: 'Booking', text: [b.bookingNumber, b.customerName, b.customerPhone, b.allocatedVehiclePlate, b.allocatedDriverName, b.destination].join(' '), go: go('bookings'), icon: <Truck className="w-4 h-4 text-brand" /> })),
         ...val(en).map((e) => ({ id: `en-${e.id}`, title: `Enquiry · ${e.customerName} (${e.enquiryDate})`, category: 'Enquiry', text: [e.customerName, e.customerPhone, e.customerEmail, e.contactPerson, e.region, e.pickupLocation].join(' '), go: go('enquiries'), icon: <Search className="w-4 h-4 text-ink-soft" /> })),
       ];
+      list.push(...val(itn).map((i) => ({ id: `it-${i.id}`, title: `${i.number} · ${i.title || 'Untitled itinerary'}`, category: 'Itinerary', text: searchText(i), go: go('itineraries', `itineraries?open=${i.id}`), icon: <MapIcon className="w-4 h-4 text-brand" /> })));
       setRecords(list);
     });
     return () => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { QuoteItinerariesBox } from '../itinerary/QuoteItinerariesBox';
 import {
   FileText,
   Plus,
@@ -1501,6 +1502,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
           <div className="lg:col-span-8">
             {selectedQuote && doc ? (
               <div className="bg-card border border-line rounded-xl p-6 shadow-xs space-y-5">
+                <QuoteItinerariesBox quoteId={selectedQuote.id} />
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-line">
                   <div className="flex items-center gap-2">
                     <button onClick={handleCopyWhatsApp} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700">

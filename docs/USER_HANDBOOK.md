@@ -29,6 +29,7 @@ This handbook is designed as a companion guide for your hands-on demo. It explai
    - [Trip Locking & Invoice Immutability (Audit Protection)](#trip-locking--invoice-immutability)
    - [Offline Queue for Drivers on Low-Network Routes](#offline-queue-for-drivers)
    - [Internal Caution Notes vs Customer Documents](#internal-caution-notes)
+   - [Itinerary Builder (new in v1.7.0)](#itinerary-builder-new-in-v170)
 6. [Frequently Asked Questions (FAQs)](#6-frequently-asked-questions-faqs)
 7. [Quick Reference & Keyboard Shortcuts](#7-quick-reference--keyboard-shortcuts)
 8. [In-app Help, Guide Mode & Tour](#8-in-app-help-guide-mode--tour)
@@ -280,6 +281,15 @@ Every corporate customer maintains their logbook differently: one puts Date in C
 ### Internal Caution Notes vs Customer Documents
 - Staff can record internal notes on vehicles, drivers, or clients (e.g. *"Driver complains of slight clutch shudder"* or *"Client coordinator prefers morning billing call"*).
 - The engine guarantees **Zero Leakage**: Internal flags are strictly stripped and will **never** appear on customer PDFs, WhatsApp duty slips, or approval links.
+
+### Itinerary Builder (new in v1.7.0)
+- Open **Customers → Itinerary Builder**. The page lists your saved itineraries; search by title, number, place or tag, and filter by status, templates or "linked to a quote".
+- **New itinerary** asks how to start: a form, free text, an existing quote, or a copy of an earlier itinerary. On a saved quote, **Create itinerary from this quote** does the same with the trip facts filled in. The quote also shows the itineraries linked to it.
+- The app builds one message for you. Press **Copy for Claude**, paste it at claude.ai, then copy Claude's reply (its code box) and paste it back. The itinerary is saved.
+- Click any text to change it, use **Edit with AI** to rewrite a day or section, then **Save changes**. Share by **Print / Save PDF**, **WhatsApp** or **Email**, and press **Mark sent**.
+- Never type customer phone numbers or emails into the trip details, and keep prices out of itineraries.
+- **Mark as template** keeps an itinerary as a starting point; **Duplicate** copies it. Only an admin can delete one.
+- Press **Ctrl+K** and type a place, title or number to jump to an itinerary.
 
 ---
 

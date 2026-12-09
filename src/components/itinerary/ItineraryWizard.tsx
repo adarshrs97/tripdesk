@@ -12,6 +12,8 @@ import { CopyPromptStep } from './CopyPromptStep';
 import { PasteReplyStep } from './PasteReplyStep';
 import { ItineraryEditor } from './ItineraryEditor';
 import { personalDataWarning, scrubInputs } from './wizardLogic';
+import { ItineraryLibrary } from './ItineraryLibrary';
+import { hashParams } from './libraryLogic';
 
 type Step = 'start' | 'inputs' | 'copy' | 'paste' | 'review' | 'share';
 type StartPick = null | 'quote' | 'duplicate';
@@ -25,6 +27,7 @@ interface Props {
 
 export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
   const { activeSupplier } = useSuppliers();
+  const [view, setView] = useState<'library' | 'wizard'>('library');
   const [step, setStep] = useState<Step>('start');
   const [inputs, setInputs] = useState<ItineraryInputs>(blankInputs('form'));
   const [quoteId, setQuoteId] = useState<string | undefined>();
@@ -43,6 +46,44 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
     setEditorDirty(false);
     setStep('start'); setReady(null); setDraft(null); setPick(null);
   };
+  const backToLibrary = () => {
+    if (editorDirty && !window.confirm('You have unsaved changes. Go back to the library and lose them?')) return;
+    setEditorDirty(false);
+    setReady(null); setDraft(null); setPick(null); setStep('start'); setView('library');
+  };
+  const openExisting = (it: Itinerary) => {
+    setDraft(null); setPick(null); setEditorDirty(false);
+    setReady(it);
+    setStep('review');
+    setView('wizard');
+  };
+  const openNew = () => { setReady(null); setDraft(null); setPick(null); setStep('start'); setView('wizard'); };
+
+  // Deep links: itineraries?open=<id> opens an itinerary, itineraries?quote=<id> starts one from a quote.
+  useEffect(() => {
+    const handleHash = () => {
+    const params = hashParams(window.location.hash);
+    const openId = params.get('open');
+    const quoteParam = params.get('quote');
+    if (!openId && !quoteParam) return;
+    // Runs twice under StrictMode in dev; both runs do the same idempotent work.
+    const clear = () => { if (window.location.hash.includes('?')) window.location.hash = 'itineraries'; };
+    const fail = (e: unknown) => { setError(e instanceof Error ? e.message : String(e)); clear(); };
+    if (openId) {
+      ItineraryService.get(openId).then((it) => { if (it) openExisting(it); else setError('That itinerary was not found.'); clear(); }).catch(fail);
+    } else if (quoteParam) {
+      DispatchService.getQuotes().then((qs) => {
+        const q = qs.find((x) => x.id === quoteParam);
+        if (q) { startFromQuote(q); setView('wizard'); } else setError('That quote was not found.');
+        clear();
+      }).catch(fail);
+    }
+    };
+    handleHash();
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!pick) return;
@@ -120,8 +161,12 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
         <h1 className="text-lg font-bold text-ink">Itinerary Builder</h1>
       </div>
 
-      {step === 'start' && (
+      {view === 'library' && <ItineraryLibrary onNew={openNew} onOpen={openExisting} />}
+      {view === 'library' && error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
+
+      {view === 'wizard' && step === 'start' && (
         <div className="space-y-4">
+          <button type="button" onClick={backToLibrary} className="text-xs text-brand font-semibold">&larr; Back to my itineraries</button>
           <GuideBox step={1} title="How do you want to start?"
             todo="Pick one of the four options below. If you are unsure, choose New from form."
             next="You will fill in or check the trip details." />
@@ -162,22 +207,23 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
         </div>
       )}
 
-      {step === 'inputs' && (
+      {view === 'wizard' && step === 'inputs' && (
         <TripInputsStep inputs={inputs} onChange={setInputs} onBack={() => setStep('start')} onNext={() => setStep('copy')} />
       )}
 
-      {step === 'copy' && (
+      {view === 'wizard' && step === 'copy' && (
         <CopyPromptStep prompt={prompt} personalWarning={personalDataWarning(inputs)}
           onRemovePersonal={() => setInputs(scrubInputs(inputs))}
           onBack={() => setStep('inputs')} onNext={() => setStep('paste')} />
       )}
 
-      {step === 'paste' && (
+      {view === 'wizard' && step === 'paste' && (
         <PasteReplyStep inputs={inputs} saving={saving} error={error} onBack={() => setStep('copy')} onSave={save} />
       )}
 
-      {(step === 'review' || step === 'share') && ready && (
+      {view === 'wizard' && (step === 'review' || step === 'share') && ready && (
         <div className="space-y-4">
+          <button type="button" onClick={backToLibrary} className="text-xs text-brand font-semibold">&larr; Back to my itineraries</button>
           {step === 'review' ? (
             <GuideBox step={5} title="Check and polish your itinerary"
               todo={<>Click any text to change it. Use the arrows to reorder days and stops. Press <b>✨ Edit with AI</b> to let Claude rewrite a day, a section or the whole trip. Press <b>Save changes</b> when done.</>}

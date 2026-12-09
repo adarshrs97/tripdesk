@@ -190,3 +190,50 @@ describe('brandFrom', () => {
     expect(brandFrom({ tradeName: 'X', phone: '1', email: '', logoUrl: undefined } as never)).toEqual({ name: 'X', phone: '1', email: undefined, logoUrl: undefined });
   });
 });
+
+import { filterLibrary, canDelete, hashParams } from '../components/itinerary/libraryLogic';
+import type { Itinerary } from '../engine/itinerary/types';
+
+const lib = (o: Partial<Itinerary> & { places?: string[] } = {}): Itinerary => {
+  const { places, ...rest } = o;
+  const c = content(2);
+  if (places) { c.days[0].title = places[0]; (c.days[0] as any).overnight = places[1]; c.days[1].items = [{ title: places[2] ?? 'Visit', type: 'sight' }] as never; }
+  return { id: 'i' + Math.random(), number: 'IT-0001', title: 'Kerala', status: 'draft', supplierId: 's', inputs: inputs(), content: c as never, tags: [], isTemplate: false, history: [], createdAt: '', updatedAt: '', ...rest };
+};
+
+describe('filterLibrary', () => {
+  const a = lib({ number: 'IT-0001', title: 'Kerala classic', places: ['Munnar tea trail', 'Thekkady', 'Periyar boat'], tags: ['honeymoon'], quoteId: 'q1' });
+  const b = lib({ number: 'IT-0002', title: 'Goa beaches', status: 'sent', isTemplate: true, content: null });
+  const all = [a, b];
+  it('library search matches place in days', () => {
+    expect(filterLibrary(all, { query: 'munnar' })).toEqual([a]);
+    expect(filterLibrary(all, { query: 'thekkady' })).toEqual([a]);
+    expect(filterLibrary(all, { query: 'periyar' })).toEqual([a]);
+  });
+  it('matches title, number and tags', () => {
+    expect(filterLibrary(all, { query: 'goa' })).toEqual([b]);
+    expect(filterLibrary(all, { query: 'it-0002' })).toEqual([b]);
+    expect(filterLibrary(all, { query: 'HONEYMOON' })).toEqual([a]);
+  });
+  it('filters status, templates and linked', () => {
+    expect(filterLibrary(all, { query: '', status: 'sent' })).toEqual([b]);
+    expect(filterLibrary(all, { query: '', templatesOnly: true })).toEqual([b]);
+    expect(filterLibrary(all, { query: '', linked: true })).toEqual([a]);
+    expect(filterLibrary(all, { query: '  ' })).toHaveLength(2);
+  });
+});
+
+describe('canDelete', () => {
+  it('delete hidden for staff', () => {
+    expect(canDelete('admin')).toBe(true);
+    expect(canDelete('staff')).toBe(false);
+    expect(canDelete(undefined)).toBe(false);
+  });
+});
+
+describe('hashParams', () => {
+  it('reads query params from the hash', () => {
+    expect(hashParams('#itineraries?open=abc&quote=q').get('open')).toBe('abc');
+    expect(hashParams('#itineraries').get('open')).toBeNull();
+  });
+});
