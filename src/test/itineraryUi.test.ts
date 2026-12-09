@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { copyWithFallback, pasteOutcome, personalDataWarning, scrubInputs } from '../components/itinerary/wizardLogic';
-import { ItineraryInputs } from '../engine/itinerary/types';
+import { ItineraryInputs, Itinerary, withIds, ItineraryContent } from '../engine/itinerary/types';
+import { filterLibrary, canDelete, hashParams, deepLinkDecision } from '../components/itinerary/libraryLogic';
+import {
+  applyAiReply, whatsappShare, mailtoFor, moveDay, addDay, removeDay, moveItem, addItem, removeItem, undoView, brandFrom,
+} from '../components/itinerary/editorLogic';
 
 const inputs = (o: Partial<ItineraryInputs> = {}): ItineraryInputs => ({ mode: 'form', interests: [], includeGuestName: false, ...o });
 
@@ -73,10 +77,6 @@ describe('scrubInputs', () => {
 });
 
 // ---- Task 8: editor logic ----
-import {
-  applyAiReply, whatsappShare, mailtoFor, moveDay, addDay, removeDay, moveItem, addItem, removeItem, undoView, brandFrom,
-} from '../components/itinerary/editorLogic';
-import { withIds, ItineraryContent } from '../engine/itinerary/types';
 
 const ids = (n: number): ItineraryContent => withIds(content(n) as unknown as ItineraryContent);
 
@@ -191,8 +191,6 @@ describe('brandFrom', () => {
   });
 });
 
-import { filterLibrary, canDelete, hashParams } from '../components/itinerary/libraryLogic';
-import type { Itinerary } from '../engine/itinerary/types';
 
 const lib = (o: Partial<Itinerary> & { places?: string[] } = {}): Itinerary => {
   const { places, ...rest } = o;
@@ -235,5 +233,14 @@ describe('hashParams', () => {
   it('reads query params from the hash', () => {
     expect(hashParams('#itineraries?open=abc&quote=q').get('open')).toBe('abc');
     expect(hashParams('#itineraries').get('open')).toBeNull();
+  });
+});
+
+describe('deepLinkDecision', () => {
+  it('refuses another company, asks when dirty, otherwise goes', () => {
+    expect(deepLinkDecision({ supplierId: 'a', activeSupplierId: 'b', dirty: false })).toBe('wrong-company');
+    expect(deepLinkDecision({ supplierId: 'a', activeSupplierId: 'b', dirty: true })).toBe('wrong-company');
+    expect(deepLinkDecision({ supplierId: 'a', activeSupplierId: 'a', dirty: true })).toBe('confirm');
+    expect(deepLinkDecision({ supplierId: 'a', activeSupplierId: 'a', dirty: false })).toBe('go');
   });
 });

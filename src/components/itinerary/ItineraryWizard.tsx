@@ -13,7 +13,7 @@ import { PasteReplyStep } from './PasteReplyStep';
 import { ItineraryEditor } from './ItineraryEditor';
 import { personalDataWarning, scrubInputs } from './wizardLogic';
 import { ItineraryLibrary } from './ItineraryLibrary';
-import { hashParams } from './libraryLogic';
+import { deepLinkDecision, hashParams } from './libraryLogic';
 
 type Step = 'start' | 'inputs' | 'copy' | 'paste' | 'review' | 'share';
 type StartPick = null | 'quote' | 'duplicate';
@@ -60,24 +60,38 @@ export const ItineraryWizard: React.FC<Props> = ({ onReady }) => {
   const openNew = () => { setReady(null); setDraft(null); setPick(null); setStep('start'); setView('wizard'); };
 
   // Deep links: itineraries?open=<id> opens an itinerary, itineraries?quote=<id> starts one from a quote.
+  // The hashchange listener is registered once, so read the live values through a ref.
+  const live = useRef({ dirty: false, supplierId: '' });
+  live.current = { dirty: editorDirty, supplierId: activeSupplier.id };
   useEffect(() => {
     const handleHash = () => {
-    const params = hashParams(window.location.hash);
-    const openId = params.get('open');
-    const quoteParam = params.get('quote');
-    if (!openId && !quoteParam) return;
-    // Runs twice under StrictMode in dev; both runs do the same idempotent work.
-    const clear = () => { if (window.location.hash.includes('?')) window.location.hash = 'itineraries'; };
-    const fail = (e: unknown) => { setError(e instanceof Error ? e.message : String(e)); clear(); };
-    if (openId) {
-      ItineraryService.get(openId).then((it) => { if (it) openExisting(it); else setError('That itinerary was not found.'); clear(); }).catch(fail);
-    } else if (quoteParam) {
-      DispatchService.getQuotes().then((qs) => {
-        const q = qs.find((x) => x.id === quoteParam);
-        if (q) { startFromQuote(q); setView('wizard'); } else setError('That quote was not found.');
+      const params = hashParams(window.location.hash);
+      const openId = params.get('open');
+      const quoteParam = params.get('quote');
+      if (!openId && !quoteParam) return;
+      // Runs twice under StrictMode in dev; both runs do the same idempotent work.
+      const clear = () => { if (window.location.hash.includes('?')) window.location.hash = 'itineraries'; };
+      const fail = (e: unknown) => { setError(e instanceof Error ? e.message : String(e)); clear(); };
+      const WRONG = (what: string) => `That ${what} belongs to another company. Switch company first.`;
+      const proceed = (supplierId: string, what: string, go: () => void) => {
+        const d = deepLinkDecision({ supplierId, activeSupplierId: live.current.supplierId, dirty: live.current.dirty });
+        if (d === 'wrong-company') setError(WRONG(what));
+        else if (d === 'confirm' && !window.confirm('You have unsaved changes. Open this and lose them?')) { /* keep the editor */ }
+        else go();
         clear();
-      }).catch(fail);
-    }
+      };
+      if (openId) {
+        ItineraryService.get(openId).then((it) => {
+          if (!it) { setError('That itinerary was not found.'); clear(); return; }
+          proceed(it.supplierId, 'itinerary', () => openExisting(it));
+        }).catch(fail);
+      } else if (quoteParam) {
+        DispatchService.getQuotes().then((qs) => {
+          const q = qs.find((x) => x.id === quoteParam);
+          if (!q) { setError('That quote was not found.'); clear(); return; }
+          proceed(q.supplierId, 'quote', () => { setEditorDirty(false); setReady(null); startFromQuote(q); setView('wizard'); });
+        }).catch(fail);
+      }
     };
     handleHash();
     window.addEventListener('hashchange', handleHash);

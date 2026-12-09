@@ -40,7 +40,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { suppliers, setActiveSupplierId } = useSuppliers();
+  const { suppliers, setActiveSupplierId, activeSupplier } = useSuppliers();
   type RecordHit = { id: string; title: string; category: string; text: string; go: () => void; icon: React.ReactNode };
   const [records, setRecords] = useState<RecordHit[]>([]);
 
@@ -74,14 +74,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         ...val(bk).map((b) => ({ id: `bk-${b.id}`, title: `${b.bookingNumber} · ${b.customerName}`, category: 'Booking', text: [b.bookingNumber, b.customerName, b.customerPhone, b.allocatedVehiclePlate, b.allocatedDriverName, b.destination].join(' '), go: go('bookings'), icon: <Truck className="w-4 h-4 text-brand" /> })),
         ...val(en).map((e) => ({ id: `en-${e.id}`, title: `Enquiry · ${e.customerName} (${e.enquiryDate})`, category: 'Enquiry', text: [e.customerName, e.customerPhone, e.customerEmail, e.contactPerson, e.region, e.pickupLocation].join(' '), go: go('enquiries'), icon: <Search className="w-4 h-4 text-ink-soft" /> })),
       ];
-      list.push(...val(itn).map((i) => ({ id: `it-${i.id}`, title: `${i.number} · ${i.title || 'Untitled itinerary'}`, category: 'Itinerary', text: searchText(i), go: go('itineraries', `itineraries?open=${i.id}`), icon: <MapIcon className="w-4 h-4 text-brand" /> })));
+      list.push(...val(itn).filter((i) => i.supplierId === activeSupplier.id).map((i) => ({ id: `it-${i.id}`, title: `${i.number} · ${i.title || 'Untitled itinerary'}`, category: 'Itinerary', text: searchText(i), go: go('itineraries', `itineraries?open=${i.id}`), icon: <MapIcon className="w-4 h-4 text-brand" /> })));
       setRecords(list);
     });
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, activeSupplier.id]);
 
   useEffect(() => {
     if (isOpen) {

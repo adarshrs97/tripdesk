@@ -57,7 +57,11 @@ export const ItineraryLibrary: React.FC<Props> = ({ onNew, onOpen }) => {
   const duplicate = (it: Itinerary) => act(it.id, async () => onOpen(await ItineraryService.duplicate(it.id)));
   const toggleTemplate = (it: Itinerary) => act(it.id, async () => {
     // Save from the latest database copy so a stale list cannot overwrite newer edits.
-    const latest = (await ItineraryService.get(it.id)) ?? it;
+    const latest = await ItineraryService.get(it.id);
+    if (!latest) {
+      setAll((l) => l.filter((x) => x.id !== it.id));
+      throw new Error('This itinerary no longer exists.');
+    }
     replace(await ItineraryService.save({ ...latest, isTemplate: !latest.isTemplate }, { recordHistory: false }));
   });
   const remove = (it: Itinerary) => {

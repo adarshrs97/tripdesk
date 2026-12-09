@@ -30,3 +30,11 @@ export const canDelete = (role: string | undefined): boolean => role === 'admin'
 
 /** Query parameters after the `?` in a location hash such as `#itineraries?open=<id>`. */
 export const hashParams = (hash: string): URLSearchParams => new URLSearchParams(hash.split('?')[1] || '');
+
+export type DeepLinkDecision = 'wrong-company' | 'confirm' | 'go';
+
+/** What to do with a deep link: refuse another company's record, ask before losing edits, or go. */
+export function deepLinkDecision(a: { supplierId: string; activeSupplierId: string; dirty: boolean }): DeepLinkDecision {
+  if (a.supplierId !== a.activeSupplierId) return 'wrong-company';
+  return a.dirty ? 'confirm' : 'go';
+}
