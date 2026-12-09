@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { Client } from 'pg';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { createTestClient } from './testDbHelper';
 import type { ItineraryContent, ItineraryInputs } from '../engine/itinerary/types';
 import type { Quote } from '../engine/dispatch/types';
@@ -28,7 +30,7 @@ function builder(table: string) {
       rows.push(row);
       result = [row];
     } else if (op === 'update') {
-      rows.filter(match).forEach((r) => Object.assign(r, payload));
+      rows.filter(match).forEach((r) => Object.assign(r, payload, { updated_at: `2026-01-01T00:00:${String(++seq).padStart(2, '0')}Z` }));
       result = rows.filter(match);
     } else if (op === 'delete') {
       tables[table] = rows.filter((r) => !match(r));
@@ -87,8 +89,8 @@ describe('ItineraryService (logic, in-memory db)', () => {
 
   it('duplicate gets new number and duplicatedFrom, draft, empty history', async () => {
     const a = await ItineraryService.create(inputs, { supplierId: 'S1' });
-    await ItineraryService.save({ ...a, content: content('v1'), status: 'sent' });
-    await ItineraryService.save({ ...a, content: content('v2'), status: 'sent' });
+    const s1 = await ItineraryService.save({ ...a, content: content('v1'), status: 'sent' });
+    await ItineraryService.save({ ...s1, content: content('v2'), status: 'sent' });
     const src = (await ItineraryService.get(a.id))!;
     expect(src.history.length).toBe(1);
     const d = await ItineraryService.duplicate(a.id);
@@ -111,6 +113,12 @@ describe('ItineraryService (logic, in-memory db)', () => {
     expect(cur.history[0].title).toBe('v1');
     cur = await ItineraryService.save({ ...cur, content: content('v3') }, { recordHistory: false });
     expect(cur.history.length).toBe(1);
+  });
+
+  it('save rejects a stale copy (changed by someone else)', async () => {
+    const a = await ItineraryService.create(inputs, { supplierId: 'S1' });
+    await ItineraryService.save({ ...a, content: content('theirs') });
+    await expect(ItineraryService.save({ ...a, content: content('mine') })).rejects.toThrow(/changed by someone else/);
   });
 
   it('undo restores previous version and pops history', async () => {
@@ -196,10 +204,12 @@ describe('itineraries table (test Postgres)', () => {
       DO $$ BEGIN
         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'starciti_app') THEN CREATE ROLE starciti_app LOGIN; END IF;
       END $$;
-      GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO starciti_app;
-      GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO starciti_app;
-      GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO starciti_app;
+      REVOKE ALL ON itineraries FROM starciti_app;
+      REVOKE ALL ON SEQUENCE itinerary_seq FROM starciti_app;
+      REVOKE EXECUTE ON FUNCTION next_itinerary_number() FROM starciti_app;
     `);
+    // Re-apply the migration (idempotent) so the role relies on the migration's own grants.
+    await client.query(readFileSync(resolve(__dirname, '../../supabase/migrations/20261206090000_itineraries.sql'), 'utf8'));
   });
   afterAll(async () => { await client.end(); });
 

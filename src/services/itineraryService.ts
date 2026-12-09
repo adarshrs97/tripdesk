@@ -152,11 +152,14 @@ export class ItineraryService {
   static async save(it: Itinerary, opts?: { recordHistory?: boolean }): Promise<Itinerary> {
     ensureDb();
     const existing = await ItineraryService.require(it.id);
+    const CONFLICT = 'This itinerary was changed by someone else. Reload and try again.';
+    if (it.updatedAt && it.updatedAt !== existing.updatedAt) throw new Error(CONFLICT);
     const history = nextHistory(existing.history, existing.content, it.content, opts?.recordHistory !== false);
     const row = { ...itineraryToRow({ ...it, history }), quote_id: existing.quoteId ?? null, duplicated_from: existing.duplicatedFrom ?? null, supplier_id: existing.supplierId };
-    const { data, error } = await supabase.from(TABLE).update(row).eq('id', it.id).select().single();
-    if (error || !data) fail('save', error);
-    return rowToItinerary(data);
+    const { data, error } = await supabase.from(TABLE).update(row).eq('id', it.id).eq('updated_at', existing.updatedAt).select();
+    if (error) fail('save', error);
+    if (!data || data.length === 0) throw new Error(CONFLICT);
+    return rowToItinerary(data[0]);
   }
 
   static async duplicate(id: string): Promise<Itinerary> {

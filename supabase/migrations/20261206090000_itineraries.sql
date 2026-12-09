@@ -59,5 +59,6 @@ DROP POLICY IF EXISTS itineraries_admin_delete ON itineraries;
 CREATE POLICY itineraries_admin_delete ON itineraries FOR DELETE TO authenticated, starciti_app
   USING (get_current_app_role() = 'admin');
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON itineraries TO authenticated;
-GRANT USAGE ON SEQUENCE itinerary_seq TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON itineraries TO authenticated, starciti_app;
+GRANT USAGE ON SEQUENCE itinerary_seq TO authenticated, starciti_app;
+GRANT EXECUTE ON FUNCTION next_itinerary_number() TO authenticated, starciti_app;
