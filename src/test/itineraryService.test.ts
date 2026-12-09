@@ -30,8 +30,8 @@ function builder(table: string) {
       rows.push(row);
       result = [row];
     } else if (op === 'update') {
-      rows.filter(match).forEach((r) => Object.assign(r, payload, { updated_at: `2026-01-01T00:00:${String(++seq).padStart(2, '0')}Z` }));
       result = rows.filter(match);
+      result.forEach((r) => Object.assign(r, payload, { updated_at: `2026-01-01T00:00:${String(++seq).padStart(2, '0')}Z` }));
     } else if (op === 'delete') {
       tables[table] = rows.filter((r) => !match(r));
     } else {
