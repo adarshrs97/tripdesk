@@ -102,19 +102,23 @@ export function withIds(c: ItineraryContent): ItineraryContent {
   };
 }
 
+export type StrippedItem = Omit<ItineraryItem, 'id'>;
+export type StrippedDay = Omit<ItineraryDay, 'id' | 'items'> & { items: StrippedItem[] };
+export type StrippedContent = Omit<ItineraryContent, 'days'> & { days: StrippedDay[] };
+
 /** Returns a copy with day/item ids removed (for prompts). */
-export function stripIds(c: ItineraryContent): ItineraryContent {
+export function stripIds(c: ItineraryContent): StrippedContent {
   return {
     ...c,
     days: c.days.map((d) => {
-      const { id: _dayId, ...day } = d;
+      const { id: _dayId, items, ...day } = d;
       return {
         ...day,
-        items: d.items.map((i) => {
+        items: items.map((i) => {
           const { id: _itemId, ...item } = i;
           return item;
         }),
       };
-    }) as unknown as ItineraryDay[],
+    }),
   };
 }
