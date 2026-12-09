@@ -99,6 +99,14 @@ describe('itinerary prompts', () => {
     expect(findPersonalData('+91 98765 43210').phones).toEqual(['+91 98765 43210']);
   });
 
+  it('phone matcher catches common Indian forms fully', () => {
+    for (const f of ['919876543210', '09876543210', '98765.43210', '(98765) 43210', '0484 2345 678', '91 98765 43210', '+91-98765-43210', '0484-2345678']) {
+      expect(removePersonalData(`call ${f} now`), f).toBe('call now');
+      expect(findPersonalData(f).phones, f).toEqual([f]);
+    }
+    expect(removePersonalData('arrive 2026-12-05 25 pax')).toBe('arrive 2026-12-05 25 pax');
+  });
+
   it('fix prompt matches kind', () => {
     expect(buildFixPrompt()).toContain('schemaVersion');
     expect(buildFixPrompt('day')).toContain('"replace": "day"');
