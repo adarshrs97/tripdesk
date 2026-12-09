@@ -30,6 +30,7 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   customers: { title: 'Customers & Contracts', subtitle: 'Directory of institutional, school and corporate clients' },
   enquiries: { title: 'Customer Enquiries', subtitle: 'Lead capture and incoming charter requests' },
   quotes: { title: 'Quote Builder', subtitle: 'Instant multi-tier pricing with live document preview' },
+  itineraries: { title: 'Itinerary Builder', subtitle: 'Write a day-by-day trip plan with Claude, step by step' },
   bookings: { title: 'Active Bookings', subtitle: 'Confirmed reservations and scheduled dispatches' },
   tripplanning: { title: 'Trip Planning & Dispatch', subtitle: 'Driver-vehicle matching, stay, and route planning' },
   fleet: { title: 'Fleet & Drivers', subtitle: 'Registration compliance, RC/Pollution/Permit calendar' },

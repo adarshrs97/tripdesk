@@ -282,6 +282,21 @@ export const PAGE_HELP: Record<ViewId, PageHelp> = {
     feedsInto: ['Bookings', 'Contracts (long-term)', 'Lost-quote report'],
     terms: ['quoteSections', 'rateCard', 'dailyMinimum'],
   },
+  itineraries: {
+    title: 'Itinerary Builder',
+    menu: 'Customers → Itinerary Builder',
+    summary: 'Write a beautiful day-by-day itinerary with Claude: fill in the trip, copy one message to claude.ai, paste the reply back.',
+    who: 'Sales.',
+    steps: [
+      'Choose how to start: a form, free text, an existing quote, or a copy of an earlier itinerary.',
+      'Fill in the trip details. Never type customer phone numbers or emails; the app warns you if you do.',
+      'Press Copy for Claude, open claude.ai, paste and press Enter.',
+      'When Claude finishes, press Copy on its code box and paste the reply back here. The itinerary is saved.',
+    ],
+    feedsFrom: ['Quotes'],
+    feedsInto: ['Quotes (linked itineraries)'],
+    tips: ['If Claude stops early, use Copy continue prompt and paste the new reply.', 'Prices never belong in an itinerary; use Remove prices if Claude adds any.'],
+  },
   bookings: {
     title: 'Bookings',
     menu: 'Customers → Bookings',

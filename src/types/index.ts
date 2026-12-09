@@ -45,6 +45,7 @@ export type ViewId =
   | 'customers'
   | 'enquiries'
   | 'quotes'
+  | 'itineraries'
   | 'bookings'
   | 'tripplanning'
   | 'fleet'

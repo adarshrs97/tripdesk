@@ -142,6 +142,18 @@ export const INITIAL_MODULES: ModuleManifest[] = [
     iconName: 'FileText',
   },
   {
+    id: 'mod-itineraries',
+    name: 'AI Itinerary Builder',
+    description: 'Step-by-step itinerary writing with Claude: copy the trip details, paste the reply, review and share.',
+    category: 'operations',
+    isCore: false,
+    isEnabled: true,
+    navParent: 'customers',
+    navLabel: 'Itinerary Builder',
+    viewId: 'itineraries',
+    iconName: 'Map',
+  },
+  {
     id: 'mod-bookings',
     name: 'Confirmed Bookings & Fleet Allocation',
     description: 'Confirmed reservations, vehicle/driver allocation with internal flag resurfacing, and invoice generation.',

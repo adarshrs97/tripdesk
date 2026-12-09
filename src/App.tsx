@@ -26,6 +26,7 @@ const StaffAttendanceView = lazy(() => import('./components/staff/StaffAttendanc
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 const FirstRunSetupWizard = lazy(() => import('./components/setup/FirstRunSetupWizard').then((m) => ({ default: m.FirstRunSetupWizard })));
 const EnquiriesView = lazy(() => import('./components/dispatch/EnquiriesView').then((m) => ({ default: m.EnquiriesView })));
+const ItineraryWizard = lazy(() => import('./components/itinerary/ItineraryWizard').then((m) => ({ default: m.ItineraryWizard })));
 const QuoteBuilderView = lazy(() => import('./components/dispatch/QuoteBuilderView').then((m) => ({ default: m.QuoteBuilderView })));
 const BookingsView = lazy(() => import('./components/dispatch/BookingsView').then((m) => ({ default: m.BookingsView })));
 const TripPlanningView = lazy(() => import('./components/dispatch/TripPlanningView').then((m) => ({ default: m.TripPlanningView })));
@@ -50,7 +51,7 @@ const AppContent: React.FC = () => {
     const hash = rawHash.split('?')[0] as ViewId;
     const validViews: ViewId[] = [
       'dashboard', 'ledger', 'invoices', 'receivables', 'customers', 'fleet',
-      'settings', 'suppliers', 'templates', 'driver', 'approvals', 'enquiries', 'quotes', 'bookings', 'tripplanning', 'accounts', 'expenses', 'compliance', 'flags', 'reports', 'staff'
+      'settings', 'suppliers', 'templates', 'driver', 'approvals', 'enquiries', 'quotes', 'itineraries', 'bookings', 'tripplanning', 'accounts', 'expenses', 'compliance', 'flags', 'reports', 'staff'
     ];
     if (validViews.includes(hash)) return hash;
     return 'dashboard';
@@ -136,6 +137,9 @@ const AppContent: React.FC = () => {
             onNavigateToBooking={() => handleNavigate('bookings')}
           />
         );
+
+      case 'itineraries':
+        return <ItineraryWizard />;
 
       case 'bookings':
         return (
