@@ -51,3 +51,87 @@ describe('itinerary types', () => {
     expect(stripIds(withIds(x))).toEqual(x);
   });
 });
+
+import { readClaudeReply } from '../engine/itinerary/reader';
+
+const sixDay = (): ItineraryContent => ({
+  ...sample(),
+  trip: { start: 'Kochi', end: 'Kochi', days: 6, nights: 5 },
+  days: [1, 2, 3, 4, 5, 6].map(n => ({
+    day: n,
+    title: `Day ${n} title`,
+    items: [{ time: '09:00', title: `Item ${n}a`, type: 'sight' }, { title: `Item ${n}b`, type: 'meal' }],
+  })) as any,
+});
+
+describe('itinerary reader', () => {
+  it('reader extracts from fenced block with chat text around', () => {
+    const text = 'Sure! Here you go:\n```json\n' + JSON.stringify(sample(), null, 2) + '\n```\nLet me know if you want changes.';
+    const r = readClaudeReply(text);
+    expect(r.ok).toBe('full');
+    if (r.ok === 'full') {
+      expect(r.content.title).toBe(sample().title);
+      expect(r.content.days.every(d => !!d.id && d.items.every(i => !!i.id))).toBe(true);
+    }
+  });
+
+  it('reader repairs smart quotes and trailing commas', () => {
+    const json = JSON.stringify(sample(), null, 2)
+      .replace(/"Kerala Escape"/, '\u201cKerala Escape\u201d')
+      .replace(/"Vehicle"/, '"Vehicle",');
+    const r = readClaudeReply('```json\n' + json + '\n```');
+    expect(r.ok).toBe('full');
+    if (r.ok === 'full') {
+      expect(r.content.title).toBe('Kerala Escape');
+      expect(r.content.inclusions).toEqual(['Vehicle']);
+    }
+  });
+
+  it('reader fills missing optional arrays with []', () => {
+    const c: any = sample();
+    delete c.highlights; delete c.notes; delete c.days[0].items;
+    const r = readClaudeReply('```json\n' + JSON.stringify(c) + '\n```');
+    expect(r.ok).toBe('full');
+    if (r.ok === 'full') {
+      expect(r.content.highlights).toEqual([]);
+      expect(r.content.notes).toEqual([]);
+      expect(r.content.days[0].items).toEqual([]);
+    }
+  });
+
+  it('reader keeps complete days from cut-off reply', () => {
+    const full = JSON.stringify(sixDay(), null, 2);
+    const cutAt = full.indexOf('"Item 5b"') + 4;
+    const r = readClaudeReply('```json\n' + full.slice(0, cutAt), 6);
+    expect(r.ok).toBe('partial');
+    if (r.ok === 'partial') {
+      expect(r.content.days.length).toBe(4);
+      expect(r.missingDays).toEqual([5, 6]);
+      expect(r.expectedDays).toBe(6);
+      expect(r.content.days[0].id).toBeTruthy();
+    }
+  });
+
+  it('reader returns patch for day replace', () => {
+    const patch = { replace: 'day', day: 3, data: { day: 3, title: 'New day 3', items: [{ title: 'X', type: 'sight' }] } };
+    const r = readClaudeReply('Updated:\n```json\n' + JSON.stringify(patch) + '\n```');
+    expect(r.ok).toBe('patch');
+    if (r.ok === 'patch' && r.patch.replace === 'day') {
+      expect(r.patch.day).toBe(3);
+      expect(r.patch.data.title).toBe('New day 3');
+      expect(r.patch.data.id).toBeTruthy();
+      expect(r.patch.data.items[0].id).toBeTruthy();
+    } else throw new Error('expected day patch');
+  });
+
+  it('reader returns patch for section replace', () => {
+    const r = readClaudeReply('```json\n{"replace":"section","section":"notes","data":["a","b"]}\n```');
+    expect(r).toEqual({ ok: 'patch', patch: { replace: 'section', section: 'notes', data: ['a', 'b'] } });
+  });
+
+  it('reader returns none for plain prose', () => {
+    const r = readClaudeReply('I would love to help, what dates are you travelling?');
+    expect(r.ok).toBe('none');
+    if (r.ok === 'none') expect(r.reason).toContain('No itinerary');
+  });
+});
