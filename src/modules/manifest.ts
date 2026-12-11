@@ -43,6 +43,18 @@ export const INITIAL_MODULES: ModuleManifest[] = [
     iconName: 'BookOpen',
   },
   {
+    id: 'core-daily-trips',
+    name: 'Daily Trips (loose / on-call)',
+    description: 'Loose and on-call trips run each day outside contracts: cash, UPI or credit, with credit trips billed together.',
+    category: 'core',
+    isCore: true,
+    isEnabled: true,
+    navParent: 'ledger',
+    navLabel: 'Daily Trips (loose)',
+    viewId: 'dailytrips',
+    iconName: 'Car',
+  },
+  {
     id: 'core-billing-invoices',
     name: 'Invoices & Billing Engine',
     description: 'Template-driven invoice generation for Starter and custom contract templates.',

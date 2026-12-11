@@ -10,7 +10,8 @@ import {
   Phone,
   Filter,
 } from 'lucide-react';
-import { CustomerEnquiry, CustomerType, VehicleCategory, SalesSource, CUSTOMER_TYPE_LABELS, SALES_SOURCE_LABELS } from '../../engine/dispatch/types';
+import { CustomerEnquiry, CustomerType, VehicleCategory, SalesSource, CUSTOMER_TYPE_LABELS, SALES_SOURCE_LABELS, SERVICE_TYPE_LABELS, ServiceType, inferServiceType } from '../../engine/dispatch/types';
+import { ServiceBadge } from './ServiceBadge';
 import { DispatchService } from '../../services/dispatchService';
 
 interface EnquiriesViewProps {
@@ -31,7 +32,13 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
   const [agentName, setAgentName] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [region, setRegion] = useState('');
-  const [requirement, setRequirement] = useState('Vehicle');
+  const [requirement, setRequirement] = useState('Vehicle with driver');
+  const [serviceType, setServiceType] = useState<ServiceType>('taxi');
+  const [serviceFilter, setServiceFilter] = useState<'all' | ServiceType>('all');
+  const [tourNights, setTourNights] = useState('');
+  const [tourAdults, setTourAdults] = useState('');
+  const [tourChildren, setTourChildren] = useState('');
+  const [tourHotelCategory, setTourHotelCategory] = useState('');
   const [pickupLocation, setPickupLocation] = useState('');
   const [dropLocation, setDropLocation] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
@@ -64,7 +71,16 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
       agentName: salesSource === 'agent' || customerType === 'agent' ? agentName || undefined : undefined,
       contactPerson: contactPerson.trim() || undefined,
       region: region.trim() || undefined,
-      requirement,
+      requirement: serviceType === 'tour_package' ? 'Tour package' : requirement,
+      serviceType,
+      ...(serviceType === 'tour_package'
+        ? {
+            tourNights: parseInt(tourNights, 10) || undefined,
+            tourAdults: parseInt(tourAdults, 10) || undefined,
+            tourChildren: parseInt(tourChildren, 10) || undefined,
+            tourHotelCategory: tourHotelCategory || undefined,
+          }
+        : {}),
       pickupLocation,
       dropLocation,
       startDate,
@@ -86,13 +102,17 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
     setRegion('');
     setDropLocation('');
     setNotes('');
+    setServiceType('taxi');
+    setTourNights('');
+    setTourAdults('');
+    setTourChildren('');
+    setTourHotelCategory('');
     await loadData();
   };
 
-  const filtered = enquiries.filter((e) => {
-    if (activeFilter === 'all') return true;
-    return e.status === activeFilter;
-  });
+  const filtered = enquiries.filter(
+    (e) => (activeFilter === 'all' || e.status === activeFilter) && (serviceFilter === 'all' || inferServiceType(e) === serviceFilter)
+  );
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -160,6 +180,14 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
             {tab}
           </button>
         ))}
+        <select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value as any)} className="ml-auto text-xs border border-line rounded-lg px-2 py-1" aria-label="Filter by service">
+          <option value="all">All services</option>
+          {(Object.keys(SERVICE_TYPE_LABELS) as ServiceType[]).map((t) => (
+            <option key={t} value={t}>
+              {SERVICE_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Enquiries Table */}
@@ -189,7 +217,10 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     {enq.enquiryDate}
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-ink">{enq.customerName}</div>
+                    <div className="font-semibold text-ink flex items-center gap-1.5">
+                      {enq.customerName}
+                      <ServiceBadge type={inferServiceType(enq)} />
+                    </div>
                     <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
                       <Phone className="w-3 h-3 text-ink-faint" />
                       {enq.customerPhone}
@@ -342,15 +373,69 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     <input value={agentName} onChange={(e) => setAgentName(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
                   </div>
                 )}
-                <div>
-                  <label className="block font-semibold text-ink mb-1">Asking for</label>
-                  <select value={requirement} onChange={(e) => setRequirement(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg">
-                    {['Vehicle', 'Vehicle with driver', 'Call driver', 'Trip / package', 'Hotel', 'Activity', 'Guide', 'Long-term vehicle contract', 'Hotel contract', 'Other special requirement'].map((r) => (
-                      <option key={r}>{r}</option>
-                    ))}
-                  </select>
+                {serviceType !== 'tour_package' && (
+                  <div>
+                    <label className="block font-semibold text-ink mb-1">Asking for</label>
+                    <select value={requirement} onChange={(e) => setRequirement(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg">
+                      {['Vehicle', 'Vehicle with driver', 'Call driver', 'Hotel', 'Activity', 'Guide', 'Long-term vehicle contract', 'Hotel contract', 'Other special requirement'].map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <span className="block font-semibold text-ink mb-1">Service</span>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Service">
+                  {(Object.keys(SERVICE_TYPE_LABELS) as ServiceType[]).map((t) => (
+                    <button
+                      type="button"
+                      key={t}
+                      role="radio"
+                      aria-checked={serviceType === t}
+                      onClick={() => {
+                        setServiceType(t);
+                        if (t === 'contract') setRequirement('Long-term vehicle contract');
+                      }}
+                      className={`px-3 py-1.5 rounded-lg border font-semibold ${
+                        serviceType === t ? (t === 'tour_package' ? 'bg-violet-700 text-white border-violet-700' : 'bg-brand text-white border-brand') : 'bg-white border-line text-ink'
+                      }`}
+                    >
+                      {SERVICE_TYPE_LABELS[t]}
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              {serviceType === 'tour_package' && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 rounded-lg border border-violet-200 bg-violet-50/60">
+                  <p className="col-span-2 md:col-span-4 text-[11px] font-semibold text-violet-900">
+                    Tour package: stay, food, activities and the day-by-day itinerary are worked out in the quote.
+                  </p>
+                  <div>
+                    <label className="block font-semibold text-ink mb-1">Nights</label>
+                    <input type="number" min={0} value={tourNights} onChange={(e) => setTourNights(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-ink mb-1">Adults</label>
+                    <input type="number" min={0} value={tourAdults} onChange={(e) => setTourAdults(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-ink mb-1">Children</label>
+                    <input type="number" min={0} value={tourChildren} onChange={(e) => setTourChildren(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-ink mb-1">Hotel category</label>
+                    <select value={tourHotelCategory} onChange={(e) => setTourHotelCategory(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg">
+                      <option value="">Not decided</option>
+                      {['Budget', '3 star', '4 star', '5 star', 'Resort', 'Homestay', 'Houseboat'].map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

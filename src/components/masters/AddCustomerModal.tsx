@@ -2,12 +2,15 @@ import React, { useState } from 'react';
 import { Customer, MastersService, findCustomerDuplicates } from '../../services/mastersService';
 import { useSuppliers } from '../../context/SupplierContext';
 import { X, Building, Check, AlertCircle } from 'lucide-react';
+import { PhoneListInput } from '../common/PhoneListInput';
 
 interface AddCustomerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCustomerAdded: (customer: Customer) => void;
   lang?: 'en' | 'ml';
+  /** Edit this customer instead of adding a new one. */
+  customer?: Customer | null;
 }
 
 export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
@@ -15,22 +18,25 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
   onClose,
   onCustomerAdded,
   lang = 'en',
+  customer,
 }) => {
   const { suppliers } = useSuppliers();
 
-  const [name, setName] = useState('');
-  const [customerType, setCustomerType] = useState<Customer['customerType']>('corporate');
-  const [billingAddress, setBillingAddress] = useState('');
-  const [city, setCity] = useState('Trivandrum');
-  const state = 'Kerala';
-  const [pincode, setPincode] = useState('695001');
-  const [pan, setPan] = useState('');
-  const [gstin, setGstin] = useState('');
-  const [contactPerson, setContactPerson] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [paymentTermsDays, setPaymentTermsDays] = useState(30);
-  const [defaultSupplierId, setDefaultSupplierId] = useState(suppliers[0]?.id || '');
+  const editing = Boolean(customer);
+  const [name, setName] = useState(customer?.name || '');
+  const [customerType, setCustomerType] = useState<Customer['customerType']>(customer?.customerType || 'corporate');
+  const [billingAddress, setBillingAddress] = useState(customer?.billingAddress || '');
+  const [city, setCity] = useState(customer?.city || 'Trivandrum');
+  const state = customer?.state || 'Kerala';
+  const [pincode, setPincode] = useState(customer?.pincode || '695001');
+  const [pan, setPan] = useState(customer?.pan || '');
+  const [gstin, setGstin] = useState(customer?.gstin || '');
+  const [contactPerson, setContactPerson] = useState(customer?.contactPerson || '');
+  const [phone, setPhone] = useState(customer?.phone || '');
+  const [extraPhones, setExtraPhones] = useState<string[]>(customer?.extraPhones || []);
+  const [email, setEmail] = useState(customer?.email || '');
+  const [paymentTermsDays, setPaymentTermsDays] = useState(customer?.paymentTermsDays ?? 30);
+  const [defaultSupplierId, setDefaultSupplierId] = useState(customer?.defaultSupplierId || suppliers[0]?.id || '');
   const defaultInvoiceFormat = 'STARTER_MONTHLY_CONTRACT';
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +53,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
     setIsSubmitting(true);
     setError(null);
     try {
-      const dups = findCustomerDuplicates(await MastersService.getCustomers(), { name, phone, gstin, email });
+      const dups = findCustomerDuplicates(await MastersService.getCustomers(), { id: customer?.id, name, phone, gstin, email });
       if (dups.length > 0) {
         const list = dups.slice(0, 3).map((d) => `${d.customer.name} (same ${d.matchedOn})`).join(', ');
         if (!window.confirm(`This looks like an existing customer: ${list}. Add a new customer anyway?`)) {
@@ -55,7 +61,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
           return;
         }
       }
-      const created = await MastersService.createCustomer({
+      const fields: Partial<Customer> = {
         name: name.trim(),
         customerType,
         billingAddress: billingAddress.trim(),
@@ -69,8 +75,11 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
         email: email.trim() || null,
         paymentTermsDays: Number(paymentTermsDays) || 0,
         defaultSupplierId: defaultSupplierId || null,
-        defaultInvoiceFormat,
-      });
+        extraPhones,
+      };
+      const created = customer
+        ? await MastersService.updateCustomer(customer.id, fields)
+        : await MastersService.createCustomer({ ...fields, defaultInvoiceFormat });
 
       onCustomerAdded(created);
       onClose();
@@ -92,7 +101,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
             </div>
             <div>
               <h3 className="font-heading font-bold text-base text-ink">
-                {lang === 'ml' ? 'പുതിയ ഉപഭോക്താവിനെ ചേർക്കുക' : 'Add New Customer'}
+                {editing ? `Edit ${customer!.name}` : lang === 'ml' ? 'പുതിയ ഉപഭോക്താവിനെ ചേർക്കുക' : 'Add New Customer'}
               </h3>
               <p className="text-xs text-ink-soft">
                 {lang === 'ml' ? 'സ്ഥാപന അല്ലെങ്കിൽ വ്യക്തിഗത ഉപഭോക്തൃ വിവരങ്ങൾ' : 'Corporate, institutional, or regular client profile'}
@@ -248,6 +257,15 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
               />
             </div>
 
+            <div className="sm:col-span-2 text-xs">
+              <PhoneListInput
+                value={extraPhones}
+                onChange={setExtraPhones}
+                label={lang === 'ml' ? 'മറ്റ് ഫോൺ നമ്പറുകൾ' : 'More phone numbers'}
+                inputClassName="w-full px-3 py-2 text-xs bg-paper border border-line rounded-xl text-ink focus:outline-none focus:border-brand font-mono"
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-ink-soft mb-1">Email</label>
               <input
@@ -297,6 +315,8 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
                 ? lang === 'ml'
                   ? 'സൂക്ഷിക്കുന്നു...'
                   : 'Saving...'
+                : editing
+                ? 'Save changes'
                 : lang === 'ml'
                 ? 'ഉപഭോക്താവിനെ ചേർക്കുക'
                 : 'Create Customer'}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { VehiclePhotos } from './VehiclePhotos';
 import { X } from 'lucide-react';
 import { Vehicle, Vendor, MastersService, VEHICLE_FEATURE_OPTIONS, findVehicleDuplicate } from '../../services/mastersService';
 
@@ -17,10 +18,12 @@ export const VehicleModal: React.FC<Props> = ({ vehicle, vendors, onClose, onSav
   const [f, setF] = useState<Partial<Vehicle>>(
     vehicle
       ? { ...vehicle }
-      : { displayRegNo: '', makeModel: '', vehicleType: 'sedan', fuelType: 'diesel', seats: 5, ownership: 'owned', currentOdometer: 0, kmGapThreshold: 15, serviceIntervalKm: 10000, isActive: true }
+      : { displayRegNo: '', makeModel: '', vehicleType: 'sedan', fuelType: 'diesel', seats: 5, ownership: 'owned', engagement: 'permanent', currentOdometer: 0, kmGapThreshold: 15, serviceIntervalKm: 10000, isActive: true }
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [vendorQuery, setVendorQuery] = useState('');
+  const onCall = f.engagement === 'on_call';
   const set = (p: Partial<Vehicle>) => setF((x) => ({ ...x, ...p }));
 
   const save = async () => {
@@ -59,6 +62,27 @@ export const VehicleModal: React.FC<Props> = ({ vehicle, vendors, onClose, onSav
           <button onClick={onClose} aria-label="Close" className="text-ink-faint hover:text-ink">
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        <div role="radiogroup" aria-label="Vehicle category" className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ['permanent', 'Permanent', 'Our own / long-term vehicle'],
+              ['on_call', 'On call', 'Hired when needed. No EMI or maintenance details'],
+            ] as const
+          ).map(([val, title, hint]) => (
+            <button
+              key={val}
+              type="button"
+              role="radio"
+              aria-checked={(f.engagement || 'permanent') === val}
+              onClick={() => set({ engagement: val, ...(val === 'on_call' && f.ownership === 'owned' ? { ownership: 'hired' } : {}) })}
+              className={`text-left p-3 rounded-xl border-2 ${(f.engagement || 'permanent') === val ? 'border-brand bg-brand/5' : 'border-line bg-white'}`}
+            >
+              <span className="block font-bold text-ink text-[13px]">{title}</span>
+              <span className="block text-ink-soft">{hint}</span>
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -105,13 +129,30 @@ export const VehicleModal: React.FC<Props> = ({ vehicle, vendors, onClose, onSav
           {f.ownership !== 'owned' && (
             <div className="col-span-2">
               <label className={label}>Vendor *</label>
+              <input
+                type="search"
+                value={vendorQuery}
+                onChange={(e) => setVendorQuery(e.target.value)}
+                placeholder="Search vendor by name or phone…"
+                aria-label="Search vendor"
+                className={`${input} mb-1.5`}
+              />
               <select value={f.vendorId || ''} onChange={(e) => set({ vendorId: e.target.value })} className={input}>
                 <option value="">— pick vendor —</option>
                 {vendors
                   .filter((v) => v.vendorType === 'vehicle')
+                  .filter((v) => {
+                    const q = vendorQuery.trim().toLowerCase();
+                    if (!q || v.id === f.vendorId) return true;
+                    const digits = q.replace(/[^0-9]/g, '');
+                    const phones = [v.phone, v.altPhone, ...(v.extraPhones || [])].map((p) => (p || '').replace(/[^0-9]/g, ''));
+                    return v.name.toLowerCase().includes(q) || (v.contactPerson || '').toLowerCase().includes(q) || (digits.length >= 3 && phones.some((p) => p.includes(digits)));
+                  })
                   .map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
+                      {v.engagement === 'on_call' ? ' (on call)' : ''}
+                      {v.phone ? ` · ${v.phone}` : ''}
                     </option>
                   ))}
               </select>
@@ -162,23 +203,28 @@ export const VehicleModal: React.FC<Props> = ({ vehicle, vendors, onClose, onSav
               />
             </div>
           </div>
-          <div>
-            <label className={label}>Service every (km)</label>
-            <input type="number" min={0} value={f.serviceIntervalKm ?? 10000} onChange={(e) => set({ serviceIntervalKm: Number(e.target.value) })} className={`${input} font-mono`} />
-          </div>
+          {!onCall && (
+            <div>
+              <label className={label}>Service every (km)</label>
+              <input type="number" min={0} value={f.serviceIntervalKm ?? 10000} onChange={(e) => set({ serviceIntervalKm: Number(e.target.value) })} className={`${input} font-mono`} />
+            </div>
+          )}
         </div>
 
         <fieldset className="border border-line rounded-xl p-4">
           <legend className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-soft">Document expiry dates</legend>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {dateField('RC', 'rcExpiry')}
             {dateField('Insurance', 'insuranceExpiry')}
             {dateField('Pollution', 'pollutionExpiry')}
             {dateField('Permit', 'permitExpiry')}
             {dateField('Fitness', 'fitnessExpiry')}
+            {dateField('GPS', 'gpsExpiry')}
+            {dateField('Speed governor', 'speedGovernorExpiry')}
           </div>
         </fieldset>
 
+        {!onCall && (
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={label}>Monthly EMI ₹</label>
@@ -189,6 +235,13 @@ export const VehicleModal: React.FC<Props> = ({ vehicle, vendors, onClose, onSav
             <input type="number" min={1} max={28} value={f.emiDueDay ?? ''} onChange={(e) => set({ emiDueDay: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
           </div>
         </div>
+        )}
+
+        {vehicle?.id ? (
+          <VehiclePhotos vehicleId={vehicle.id} regNo={vehicle.displayRegNo} />
+        ) : (
+          <p className="text-[11px] text-ink-faint">Save the vehicle first, then open it again to add photos.</p>
+        )}
 
         <label className="flex items-center gap-2 font-semibold text-ink">
           <input type="checkbox" checked={f.isActive !== false} onChange={(e) => set({ isActive: e.target.checked })} /> In service

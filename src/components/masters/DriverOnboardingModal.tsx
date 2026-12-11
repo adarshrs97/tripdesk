@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { FlagsService } from '../../services/flagsService';
 import { InternalFlag } from '../../engine/flags';
 import { EntityFlagBadge } from '../flags/EntityFlagBadge';
+import { PhoneListInput } from '../common/PhoneListInput';
 
 /**
  * Add / edit a driver (requirements 4.2a Permanent & Temporary, 4.2b Vendor-supplied).
@@ -58,6 +59,10 @@ const label = 'block font-semibold text-ink mb-1';
 
 export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendors, onClose, onSaved }) => {
   const [form, setForm] = useState<Partial<Driver>>(() => (driver ? { ...driver } : empty()));
+  // Phone 2, 3… (the first two stay in the alternate-phone columns that phone matching already uses)
+  const [morePhones, setMorePhones] = useState<string[]>(() =>
+    [driver?.altPhone1, driver?.altPhone2, ...(driver?.extraPhones || [])].filter((x): x is string => Boolean(x && x.trim()))
+  );
   const [languagesText, setLanguagesText] = useState((driver?.languages || []).join(', '));
   const [matched, setMatched] = useState<Driver | null>(null);
   const [matchedFlags, setMatchedFlags] = useState<InternalFlag[]>([]);
@@ -87,7 +92,9 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
     // Keep verified documents; update the vehicle / vendor they arrived with
     setForm({ ...matched, driverType: form.driverType, vendorId: form.vendorId, currentVehicleId: form.currentVehicleId });
     setLanguagesText((matched.languages || []).join(', '));
+    setMorePhones([matched.altPhone1, matched.altPhone2, ...(matched.extraPhones || [])].filter((x): x is string => Boolean(x && x.trim())));
   };
+  const typeChanged = Boolean(driver && driver.driverType !== type);
 
   const today = localToday();
   const licenceExpired = Boolean(form.licenseExpiry && form.licenseExpiry < today);
@@ -137,9 +144,13 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
     }
     let saved: Driver;
     try {
+      const phones = morePhones.map((p) => p.trim()).filter(Boolean);
       saved = await MastersService.saveDriver({
       ...(form as Driver),
       name: form.name!.trim(),
+      altPhone1: phones[0] || null,
+      altPhone2: phones[1] || null,
+      extraPhones: phones.slice(2),
       driverType: type,
       languages: languagesText
         .split(',')
@@ -203,6 +214,14 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
             </button>
           ))}
         </div>
+        {typeChanged && (
+          <div role="status" className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900">
+            Changing {driver!.name} from <strong>{driver!.driverType.replace('_', '-')}</strong> to <strong>{type.replace('_', '-')}</strong>. History, documents and flags stay with the driver.
+            {type === 'permanent' && ' Set the assigned vehicle and monthly salary below. A permanent driver needs police clearance cleared to stay Active.'}
+            {type === 'temporary' && ' Set the validity dates and day rate below.'}
+            {type === 'vendor_supplied' && ' Pick the vendor below.'}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
@@ -220,13 +239,8 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
               <option value="HEAVY">Heavy</option>
             </select>
           </div>
-          <div>
-            <label className={label}>Alternate contact 1</label>
-            <input value={form.altPhone1 || ''} onChange={(e) => set({ altPhone1: e.target.value })} className={`${input} font-mono`} />
-          </div>
-          <div>
-            <label className={label}>Alternate contact 2</label>
-            <input value={form.altPhone2 || ''} onChange={(e) => set({ altPhone2: e.target.value })} className={`${input} font-mono`} />
+          <div className="md:col-span-2 md:row-span-2">
+            <PhoneListInput value={morePhones} onChange={setMorePhones} label="Driver's other phone numbers" />
           </div>
           <div>
             <label className={label}>Languages known</label>
@@ -241,6 +255,29 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
             <input value={form.locationOfOperation || ''} onChange={(e) => set({ locationOfOperation: e.target.value })} className={input} placeholder="City / base, used when assigning" />
           </div>
         </div>
+
+        <fieldset className="border border-line rounded-xl p-4">
+          <legend className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-soft">Emergency / alternative contact person</legend>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className={label}>Name</label>
+              <input value={form.emergencyContactName || ''} onChange={(e) => set({ emergencyContactName: e.target.value })} className={input} />
+            </div>
+            <div>
+              <label className={label}>Relationship</label>
+              <input list="driver-relations" value={form.emergencyContactRelation || ''} onChange={(e) => set({ emergencyContactRelation: e.target.value })} className={input} placeholder="e.g. Wife, Brother, Father" />
+              <datalist id="driver-relations">
+                {['Wife', 'Husband', 'Father', 'Mother', 'Brother', 'Sister', 'Son', 'Daughter', 'Friend', 'Neighbour'].map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className={label}>Phone</label>
+              <input value={form.emergencyContactPhone || ''} inputMode="tel" onChange={(e) => set({ emergencyContactPhone: e.target.value })} className={`${input} font-mono`} />
+            </div>
+          </div>
+        </fieldset>
 
         {matched && (
           <div className="p-3 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-900 flex flex-wrap items-center justify-between gap-2">
@@ -329,16 +366,17 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
               <select value={form.assignedVehicleId || ''} onChange={(e) => set({ assignedVehicleId: e.target.value })} className={input}>
                 <option value="">Unassigned pool</option>
                 {vehicles
-                  .filter((v) => v.ownership !== 'hired')
+                  .filter((v) => v.isActive || v.id === form.assignedVehicleId)
                   .map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.displayRegNo} {v.makeModel ? `· ${v.makeModel}` : ''}
+                      {v.engagement === 'on_call' ? ' (on call)' : v.ownership !== 'owned' ? ` (${v.ownership})` : ''}
                     </option>
                   ))}
               </select>
             </div>
             <div>
-              <label className={label}>Monthly salary ₹</label>
+              <label className={label}>{form.payMode === 'percent' ? 'Minimum monthly salary ₹' : 'Monthly salary ₹'}</label>
               <input type="number" min={0} value={form.monthlySalary ?? ''} onChange={(e) => set({ monthlySalary: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
             </div>
           </div>
@@ -351,7 +389,7 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
               <label className={label}>How this driver is paid</label>
               <select value={form.payMode || 'fixed'} onChange={(e) => set({ payMode: e.target.value as Driver['payMode'] })} className={input}>
                 <option value="fixed">{type === 'permanent' ? 'Monthly salary (above)' : 'Day rate (above)'}</option>
-                <option value="percent">Percentage of each trip amount</option>
+                <option value="percent">{type === 'permanent' ? 'Minimum salary or % of customer amount, whichever is higher' : 'Percentage of each trip amount'}</option>
               </select>
             </div>
             {form.payMode === 'percent' && (
@@ -360,16 +398,55 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
                   <label className={label}>Share % (e.g. 20–25)</label>
                   <input type="number" min={1} max={100} step="0.5" value={form.payPercent ?? ''} onChange={(e) => set({ payPercent: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
                 </div>
-                <div>
-                  <label className={label}>Minimum per trip ₹</label>
-                  <input type="number" min={0} value={form.payMinAmount ?? ''} onChange={(e) => set({ payMinAmount: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
-                </div>
-                <p className="md:col-span-4 text-[11px] text-ink-faint">
-                  Example: a ₹4,000 trip pays ₹{(driverTripPay(form, 4000) ?? 0).toLocaleString('en-IN')}; a ₹1,000 trip pays ₹{(driverTripPay(form, 1000) ?? 0).toLocaleString('en-IN')}. Shown on each booking's driver pay line.
-                </p>
+                {type === 'permanent' ? (
+                  <p className="md:col-span-4 text-[11px] text-ink-faint">
+                    Each month the driver gets the minimum salary above, or {form.payPercent || '…'}% of what customers paid for the driver's bookings, whichever is higher. Example: with a ₹{(form.monthlySalary || 15000).toLocaleString('en-IN')} minimum and ₹1,00,000 of bookings, pay is ₹
+                    {Math.max(form.monthlySalary || 15000, Math.round((100000 * Number(form.payPercent || 0)) / 100)).toLocaleString('en-IN')}. Incentives, guest activity commission and other work are added on top in Staff &amp; Attendance.
+                  </p>
+                ) : (
+                  <>
+                    <div>
+                      <label className={label}>Minimum per trip ₹</label>
+                      <input type="number" min={0} value={form.payMinAmount ?? ''} onChange={(e) => set({ payMinAmount: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
+                    </div>
+                    <p className="md:col-span-4 text-[11px] text-ink-faint">
+                      Example: a ₹4,000 trip pays ₹{(driverTripPay(form, 4000) ?? 0).toLocaleString('en-IN')}; a ₹1,000 trip pays ₹{(driverTripPay(form, 1000) ?? 0).toLocaleString('en-IN')}. Shown on each booking's driver pay line.
+                    </p>
+                  </>
+                )}
               </>
             )}
           </div>
+        </fieldset>
+
+        <fieldset className="border border-line rounded-xl p-4 space-y-2">
+          <legend className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-soft">Incentives &amp; extra pay</legend>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            {(
+              [
+                ['office', 'Office trip ₹'],
+                ['transfer', 'Transfer trip ₹'],
+                ['night', 'Night trip ₹'],
+                ['normal', 'Normal trip ₹'],
+              ] as const
+            ).map(([k, l]) => (
+              <div key={k}>
+                <label className={label}>{l}</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.incentiveRates?.[k] ?? ''}
+                  onChange={(e) => set({ incentiveRates: { ...(form.incentiveRates || {}), [k]: e.target.value ? Number(e.target.value) : 0 } })}
+                  className={`${input} font-mono`}
+                />
+              </div>
+            ))}
+            <div>
+              <label className={label}>Other work ₹ (usual rate)</label>
+              <input type="number" min={0} value={form.otherWorkRate ?? ''} onChange={(e) => set({ otherWorkRate: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
+            </div>
+          </div>
+          <p className="text-[11px] text-ink-faint">Per-trip incentives are counted from Staff &amp; Attendance. Guest activity commission and other work are entered there day by day and added to the month's pay.</p>
         </fieldset>
 
         <fieldset className="border border-line rounded-xl p-4 space-y-3">

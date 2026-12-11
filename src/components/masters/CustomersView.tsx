@@ -23,6 +23,7 @@ export const CustomersView: React.FC = () => {
 
   // Modal States
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [isAddContractOpen, setIsAddContractOpen] = useState(false);
   const [selectedCustomerIdForContract, setSelectedCustomerIdForContract] = useState<string | undefined>();
   const [managingContract, setManagingContract] = useState<Contract | null>(null);
@@ -32,7 +33,7 @@ export const CustomersView: React.FC = () => {
   const visibleCustomers = !q
     ? customers
     : customers.filter((c) =>
-        [c.name, c.phone, c.email, c.gstin, c.pan, c.contactPerson, c.city, c.customerType]
+        [c.name, c.phone, ...(c.extraPhones || []), c.email, c.gstin, c.pan, c.contactPerson, c.city, c.customerType]
           .some((v) => String(v || '').toLowerCase().includes(q) || (q.replace(/\D/g, '').length >= 4 && String(v || '').replace(/\D/g, '').includes(q.replace(/\D/g, ''))))
       );
 
@@ -197,8 +198,13 @@ export const CustomersView: React.FC = () => {
                         {cust.billingAddress}, {cust.city}
                       </p>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-brand-tint text-brand">
-                      {lang === 'ml' ? 'സജീവം' : 'Active Client'}
+                    <span className="flex flex-col items-end gap-1">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-brand-tint text-brand">
+                        {lang === 'ml' ? 'സജീവം' : 'Active Client'}
+                      </span>
+                      <button onClick={() => setEditingCustomer(cust)} className="text-[11px] font-bold text-brand hover:underline" aria-label={`Edit ${cust.name}`}>
+                        {lang === 'ml' ? 'തിരുത്തുക' : 'Edit'}
+                      </button>
                     </span>
                   </div>
 
@@ -220,6 +226,12 @@ export const CustomersView: React.FC = () => {
                       </span>
                       <span className="font-medium text-ink">{cust.contactPerson || 'N/A'}</span>
                     </div>
+                    {[cust.phone, ...(cust.extraPhones || [])].filter(Boolean).length > 0 && (
+                      <div className="col-span-2 sm:col-span-3">
+                        <span className="text-ink-faint block">{lang === 'ml' ? 'ഫോൺ:' : 'Phone:'}</span>
+                        <span className="font-mono text-ink">{[cust.phone, ...(cust.extraPhones || [])].filter(Boolean).join(' · ')}</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Linked Contracts */}
@@ -328,6 +340,18 @@ export const CustomersView: React.FC = () => {
         onCustomerAdded={handleCustomerAdded}
         lang={lang}
       />
+      {editingCustomer && (
+        <AddCustomerModal
+          isOpen
+          customer={editingCustomer}
+          onClose={() => setEditingCustomer(null)}
+          onCustomerAdded={(c) => {
+            setCustomers((prev) => prev.map((x) => (x.id === c.id ? c : x)));
+            setToastMessage(`Customer "${c.name}" updated.`);
+          }}
+          lang={lang}
+        />
+      )}
 
       {managingContract && (
         <ContractManageModal

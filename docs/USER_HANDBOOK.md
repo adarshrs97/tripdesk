@@ -240,6 +240,18 @@ Booking trips are recorded on the booking's duty slip, not in the monthly contra
 
 ## 5. Special Features Explained Simply
 
+### New in v1.9.0 (December 2026): Daily Trips (loose / on-call)
+- **Trip Ledger → Daily Trips (loose)** records the loose trips run every day outside contracts and quotes: customer (saved or walk-in), vehicle, driver, places, times, km, amount and toll / parking.
+- **Payment:** Cash, UPI or Credit. Tick **Collected** when the office has the cash or UPI, or press **Mark collected** for a driver's trips.
+- **Credit trips** (saved customers only) build up under **Credit trips not yet billed**. **Bill these trips** makes one invoice, with a line per trip, that appears in Receivables. Billed trips are locked.
+
+### New in v1.8.0 (December 2026)
+- **Tour packages are handled separately:** enquiries, quotes and bookings carry a **Service** (Taxi / transfer, Day trip, Tour package, Contract, Other). Only a tour package shows stay, food and activities, and it asks for nights, adults, children and hotel category at enquiry time. Filter any list by service. A tour package's quote points to the day-by-day itinerary (Itinerary Builder).
+- **Vendors:** Permanent or On call. Permanent vendors need contact details only. On-call vendors keep the terms agreed for the job: one rate for the whole job, or a rate plus extras (extra km rate, toll, parking). The vendor form now scrolls, so Save and Cancel are always reachable without ticking “No km limit”.
+- **Vehicles:** Permanent or On call (on-call vehicles skip EMI and service details); new features Mic, Bluetooth and Extra seats; GPS and speed governor certificate dates; photos for sales (download or share from a phone). Hired vehicles (e.g. KL07CH5208) can now be given to a permanent driver.
+- **More than one phone number** for drivers, vendors, customers and agents. Search finds any of them. Customers can now be edited (Customers → Edit).
+- **Drivers:** emergency / alternative contact person with relationship; permanent drivers can be paid the minimum salary or a % of the customer amount, whichever is higher; trip incentives and the usual rate for other work in the driver form; guest activity commission and other work pay entered daily in Staff & Attendance; switch temporary ↔ permanent by changing the driver type.
+
 ### New in v1.6.0 (December 2026)
 - **Accounts:** every sign-in needs a user record in Settings → Users. A sign-in without one now sees “Your account is not set up yet” instead of an empty app that refuses every save.
 - **After an update:** an open tab that cannot load a page from the old version reloads itself once to pick up the new version.

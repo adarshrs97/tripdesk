@@ -9,7 +9,8 @@ import {
   Clock,
   Phone,
 } from 'lucide-react';
-import { Booking, CUSTOMER_TYPE_LABELS } from '../../engine/dispatch/types';
+import { Booking, CUSTOMER_TYPE_LABELS, SERVICE_TYPE_LABELS, ServiceType } from '../../engine/dispatch/types';
+import { ServiceBadge } from './ServiceBadge';
 import { MastersService, Vehicle, Driver, driverAssignability, driverTripPay } from '../../services/mastersService';
 import { QuickInvoiceModal } from '../billing/QuickInvoiceModal';
 import type { BookingInvoiceDraft } from '../../services/dispatchService';
@@ -66,8 +67,9 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
   const vehicleNameOf = (b: Booking) => b.allocatedVehicleName || b.allocatedVehiclePlate || '';
 
+  const [serviceFilter, setServiceFilter] = useState<'all' | ServiceType>('all');
   const visibleBookings = useMemo(() => {
-    let list = [...bookings];
+    let list = serviceFilter === 'all' ? [...bookings] : bookings.filter((b) => (b.serviceType || 'taxi') === serviceFilter);
     if (vehicleFilter === 'assigned') list = list.filter((b) => vehicleNameOf(b));
     else if (vehicleFilter === 'unassigned') list = list.filter((b) => !vehicleNameOf(b));
     else if (vehicleFilter !== 'all') list = list.filter((b) => vehicleNameOf(b) === vehicleFilter);
@@ -77,7 +79,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
       return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
     });
     return list;
-  }, [bookings, vehicleFilter, sortKey, sortAsc]);
+  }, [bookings, vehicleFilter, sortKey, sortAsc, serviceFilter]);
 
   const vehicleNames = useMemo(() => [...new Set(bookings.map(vehicleNameOf).filter(Boolean))].sort(), [bookings]);
 
@@ -213,6 +215,17 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
       {/* Bookings list (requirements 4.1) */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <label className="flex items-center gap-1.5">
+          <span className="font-semibold text-ink-soft">Service</span>
+          <select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value as any)} className="border border-line rounded-lg px-2 py-1" aria-label="Filter by service">
+            <option value="all">All services</option>
+            {(Object.keys(SERVICE_TYPE_LABELS) as ServiceType[]).map((t) => (
+              <option key={t} value={t}>
+                {SERVICE_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5">
           <span className="font-semibold text-ink-soft">Vehicle</span>
           <select value={vehicleFilter} onChange={(e) => setVehicleFilter(e.target.value)} className="border border-line rounded-lg px-2 py-1" aria-label="Filter by vehicle name">
             <option value="all">All bookings</option>
@@ -264,7 +277,10 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                     <div className="text-[10px] text-ink-faint mt-0.5">{b.supplierName}</div>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-semibold text-ink">{b.customerName}</div>
+                    <div className="font-semibold text-ink flex items-center gap-1.5">
+                      {b.customerName}
+                      {b.serviceType && b.serviceType !== 'taxi' && <ServiceBadge type={b.serviceType} />}
+                    </div>
                     {b.customerPhone && (
                       <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
                         <Phone className="w-3 h-3 text-ink-faint" />

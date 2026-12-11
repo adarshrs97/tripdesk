@@ -24,6 +24,8 @@ export interface Customer {
   position?: string | null;
   /** Set when a quote is lost to competition and the customer is marked as not good (business flow step 4). */
   isNotGoodCustomer?: boolean;
+  /** More phone numbers besides the main one. */
+  extraPhones?: string[];
 }
 
 export interface Vehicle {
@@ -48,8 +50,23 @@ export interface Vehicle {
   fitnessExpiry?: string | null;
   monthlyEmiAmount?: number | null;
   emiDueDay?: number | null;
+  /** Permanent (our fleet / long-term attached) or On call (hired for a job when needed). */
+  engagement?: VehicleEngagement;
+  gpsExpiry?: string | null;
+  speedGovernorExpiry?: string | null;
   isActive: boolean;
 }
+
+export interface VehiclePhoto {
+  id: string;
+  vehicleId: string;
+  image: string;
+  caption?: string | null;
+  createdAt?: string;
+}
+
+export type VehicleEngagement ='permanent' | 'on_call';
+export const ENGAGEMENT_LABELS: Record<VehicleEngagement, string> = { permanent: 'Permanent', on_call: 'On call' };
 
 export type DriverVerificationStatus = 'pending_verification' | 'active' | 'inactive';
 export type PoliceClearanceStatus = 'cleared' | 'pending_review' | 'not_provided';
@@ -87,7 +104,15 @@ export interface Driver {
   /** Temporary / vendor-supplied drivers are paid per day worked. */
   dayRate?: number | null;
   /** Trip-type incentives: office, transfer, night, normal (₹ per trip). */
-  incentiveRates?: { office?: number; transfer?: number; night?: number; normal?: number };
+  incentiveRates?: { office?: number; transfer?: number; night?: number; normal?: number; guest?: number };
+  /** Paid for other work (washing, office errands, standby…), ₹ per job. */
+  otherWorkRate?: number | null;
+  /** Person to call in an emergency. */
+  emergencyContactName?: string | null;
+  emergencyContactRelation?: string | null;
+  emergencyContactPhone?: string | null;
+  /** More phone numbers besides the main one. */
+  extraPhones?: string[];
   /** 'fixed' = salary / day rate; 'percent' = a share of each trip's amount with a minimum per trip. */
   payMode?: 'fixed' | 'percent';
   payPercent?: number | null;
@@ -116,6 +141,16 @@ export interface Vendor {
   profitPercent?: number | null;
   /** Unlimited km in the rent: no extra-km charge. */
   noKmLimit?: boolean;
+  /** Permanent vendor (monthly arrangement) or On call (terms agreed per job). */
+  engagement?: VehicleEngagement;
+  /** On call: one rate for the whole job, or a rate plus extras (extra km, toll, parking). */
+  onCallRateMode?: 'lump_sum' | 'rate_plus_extras' | null;
+  onCallRate?: number | null;
+  tollExtra?: boolean;
+  parkingExtra?: boolean;
+  otherExtras?: string | null;
+  /** More phone numbers besides the main one. */
+  extraPhones?: string[];
   isActive: boolean;
 }
 
@@ -130,7 +165,26 @@ export const FUEL_LABELS: Record<NonNullable<Vehicle['fuelType']>, string> = {
 };
 
 /** Common vehicle features offered when adding a vehicle (any other text can be typed). */
-export const VEHICLE_FEATURE_OPTIONS = ['AC', 'Non-AC', 'Push-back seats', 'Fixed glass', 'Sliding windows', 'Music system', 'Carrier / roof rack', 'LED TV', 'Charging points', 'First-aid kit'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const VEHICLE_FEATURE_OPTIONS = ['AC', 'Non-AC', 'Push-back seats', 'Fixed glass', 'Sliding windows', 'Music system', 'Carrier / roof rack', 'LED TV', 'Charging points', 'First-aid kit', 'Mic', 'Bluetooth', 'Extra seats'];
+
+/** Clean list of extra phone numbers: trimmed, no blanks, no repeats of the main number. */
+export function cleanPhones(list: (string | null | undefined)[] | undefined, main?: string | null): string[] {
+  const seen = new Set<string>([normalisePhoneKey(main)]);
+  const out: string[] = [];
+  for (const raw of list || []) {
+    const v = (raw || '').trim();
+    const key = normalisePhoneKey(v);
+    if (!v || seen.has(key)) continue;
+    seen.add(key);
+    out.push(v);
+  }
+  return out;
+}
+function normalisePhoneKey(p?: string | null) {
+  return (p || '').replace(/[^0-9]/g, '').slice(-10);
+}
 
 /**
  * Driver pay for one trip when the driver is paid a percentage (e.g. 20-25%) of the trip amount,
@@ -585,6 +639,7 @@ export function mapCustomerRow(d: any): Customer {
     entityType: d.entity_type ?? null,
     position: d.position ?? null,
     isNotGoodCustomer: Boolean(d.is_not_good_customer),
+    extraPhones: Array.isArray(d.extra_phones) ? d.extra_phones : [],
   };
 }
 
@@ -610,6 +665,9 @@ export function mapVehicleRow(d: any): Vehicle {
     fitnessExpiry: d.fitness_expiry,
     monthlyEmiAmount: num(d.monthly_emi_amount),
     emiDueDay: num(d.emi_due_day),
+    engagement: d.engagement === 'on_call' ? 'on_call' : d.engagement === 'permanent' ? 'permanent' : d.ownership === 'hired' ? 'on_call' : 'permanent',
+    gpsExpiry: d.gps_expiry ?? null,
+    speedGovernorExpiry: d.speed_governor_expiry ?? null,
     isActive: d.is_active !== false,
   };
 }
@@ -652,6 +710,11 @@ export function mapDriverRow(d: any): Driver {
     approvalOverrideReason: d.approval_override_reason ?? null,
     approvalOverrideBy: d.approval_override_by ?? null,
     approvalOverrideAt: d.approval_override_at ?? null,
+    otherWorkRate: num(d.other_work_rate),
+    emergencyContactName: d.emergency_contact_name ?? null,
+    emergencyContactRelation: d.emergency_contact_relation ?? null,
+    emergencyContactPhone: d.emergency_contact_phone ?? null,
+    extraPhones: Array.isArray(d.extra_phones) ? d.extra_phones : [],
   };
 }
 
@@ -693,6 +756,11 @@ function driverToRow(d: Driver): Record<string, any> {
     approval_override_reason: d.approvalOverrideReason || null,
     approval_override_by: d.approvalOverrideBy || null,
     approval_override_at: d.approvalOverrideAt || null,
+    other_work_rate: d.otherWorkRate ?? null,
+    emergency_contact_name: d.emergencyContactName || null,
+    emergency_contact_relation: d.emergencyContactRelation || null,
+    emergency_contact_phone: d.emergencyContactPhone || null,
+    extra_phones: cleanPhones(d.extraPhones, d.phone),
   };
 }
 
@@ -775,6 +843,13 @@ export function mapVendorRow(d: any): Vendor {
     altPhone: d.alt_phone ?? null,
     profitPercent: num(d.profit_percent),
     noKmLimit: Boolean(d.no_km_limit),
+    engagement: d.engagement === 'on_call' ? 'on_call' : 'permanent',
+    onCallRateMode: d.on_call_rate_mode ?? null,
+    onCallRate: num(d.on_call_rate),
+    tollExtra: Boolean(d.toll_extra),
+    parkingExtra: Boolean(d.parking_extra),
+    otherExtras: d.other_extras ?? null,
+    extraPhones: Array.isArray(d.extra_phones) ? d.extra_phones : [],
     isActive: d.is_active !== false,
   };
 }
@@ -910,7 +985,10 @@ export const MastersService = {
       isActive: true,
       entityType: customer.entityType || null,
       position: customer.position || null,
+      extraPhones: cleanPhones(customer.extraPhones, customer.phone),
     };
+    // Supplier ids made in the browser (e.g. "supplier-123") are not database ids; leave them out.
+    if (newCustomer.defaultSupplierId && !UUID_RE.test(newCustomer.defaultSupplierId)) newCustomer.defaultSupplierId = null;
 
     if (isSupabaseConfigured) {
         const { data, error } = await supabase
@@ -934,6 +1012,7 @@ export const MastersService = {
             is_active: true,
             entity_type: newCustomer.entityType,
             position: newCustomer.position,
+            extra_phones: newCustomer.extraPhones || [],
           })
           .select()
           .single();
@@ -947,6 +1026,61 @@ export const MastersService = {
 
     REAL_SEED_CUSTOMERS.push(newCustomer);
     return newCustomer;
+  },
+
+  /** Edit an existing customer (name, contact, phones, tax details, terms). */
+  async updateCustomer(id: string, patch: Partial<Customer>): Promise<Customer> {
+    invalidateMasterLists();
+    const row: Record<string, any> = {};
+    const map: [keyof Customer, string][] = [
+      ['name', 'name'], ['customerType', 'customer_type'], ['billingAddress', 'billing_address'], ['city', 'city'],
+      ['state', 'state'], ['pincode', 'pincode'], ['pan', 'pan'], ['gstin', 'gstin'], ['contactPerson', 'contact_person'],
+      ['phone', 'phone'], ['email', 'email'], ['paymentTermsDays', 'payment_terms_days'], ['defaultSupplierId', 'default_supplier_id'],
+      ['entityType', 'entity_type'], ['position', 'position'],
+    ];
+    for (const [k, col] of map) if (k in patch) row[col] = (patch as any)[k] === '' ? null : (patch as any)[k];
+    if (row.default_supplier_id && !UUID_RE.test(row.default_supplier_id)) row.default_supplier_id = null;
+    if ('extraPhones' in patch) row.extra_phones = cleanPhones(patch.extraPhones, patch.phone);
+    let saved: Customer | undefined;
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase.from('customers').update(row).eq('id', id).select().single();
+      if (error) throw new Error(friendlyDbError(error.message));
+      saved = mapCustomerRow(data);
+    }
+    const idx = REAL_SEED_CUSTOMERS.findIndex((c) => c.id === id);
+    if (!saved) saved = { ...(REAL_SEED_CUSTOMERS[idx] as Customer), ...patch };
+    if (idx >= 0) REAL_SEED_CUSTOMERS[idx] = saved;
+    return saved;
+  },
+
+  /** Vehicle photos for sales use (stored compressed, loaded only when asked for). */
+  async getVehiclePhotos(vehicleId: string): Promise<VehiclePhoto[]> {
+    if (!isSupabaseConfigured) return [];
+    const { data, error } = await supabase
+      .from('vehicle_photos')
+      .select('id, vehicle_id, image, caption, sort_order, created_at')
+      .eq('vehicle_id', vehicleId)
+      .order('sort_order')
+      .order('created_at');
+    if (error) throw new Error(friendlyDbError(error.message));
+    return (data || []).map((r: any) => ({ id: r.id, vehicleId: r.vehicle_id, image: r.image, caption: r.caption, createdAt: r.created_at }));
+  },
+
+  async addVehiclePhoto(vehicleId: string, image: string, caption?: string, by?: string): Promise<VehiclePhoto> {
+    if (!isSupabaseConfigured) throw new Error('Photos need the database connection.');
+    const { data, error } = await supabase
+      .from('vehicle_photos')
+      .insert({ vehicle_id: vehicleId, image, caption: caption || null, created_by: by || null })
+      .select('id, vehicle_id, image, caption, created_at')
+      .single();
+    if (error) throw new Error(/vehicle_photos_image_check/.test(error.message) ? 'That photo is too large. Try a smaller one.' : friendlyDbError(error.message));
+    return { id: data.id, vehicleId: data.vehicle_id, image: data.image, caption: data.caption, createdAt: data.created_at };
+  },
+
+  async deleteVehiclePhoto(id: string): Promise<void> {
+    if (!isSupabaseConfigured) return;
+    const { error } = await supabase.from('vehicle_photos').delete().eq('id', id);
+    if (error) throw new Error(friendlyDbError(error.message));
   },
 
   getContractSync(contractId: string): Contract | undefined {
@@ -1050,8 +1184,11 @@ export const MastersService = {
         pollution_expiry: v.pollutionExpiry || null,
         permit_expiry: v.permitExpiry || null,
         fitness_expiry: v.fitnessExpiry || null,
-        monthly_emi_amount: v.monthlyEmiAmount ?? null,
-        emi_due_day: v.emiDueDay ?? null,
+        monthly_emi_amount: v.engagement === 'on_call' ? null : v.monthlyEmiAmount ?? null,
+        emi_due_day: v.engagement === 'on_call' ? null : v.emiDueDay ?? null,
+        engagement: v.engagement === 'on_call' ? 'on_call' : 'permanent',
+        gps_expiry: v.gpsExpiry || null,
+        speed_governor_expiry: v.speedGovernorExpiry || null,
         is_active: v.isActive,
       };
       const { data, error } = await supabase.from('vehicles').upsert(row).select().single();
@@ -1082,6 +1219,7 @@ export const MastersService = {
       ...input,
       id: input.id || crypto.randomUUID(),
     } as Vendor;
+    const onCall = vendor.engagement === 'on_call';
     if (isSupabaseConfigured) {
       try {
         const { data, error } = await supabase
@@ -1096,6 +1234,13 @@ export const MastersService = {
             address: vendor.address || null,
             monthly_rent: vendor.monthlyRent ?? null,
             km_limit: vendor.noKmLimit ? null : vendor.kmLimit ?? null,
+            engagement: onCall ? 'on_call' : 'permanent',
+            on_call_rate_mode: onCall ? vendor.onCallRateMode || 'lump_sum' : null,
+            on_call_rate: onCall ? vendor.onCallRate ?? null : null,
+            toll_extra: onCall && vendor.onCallRateMode === 'rate_plus_extras' && Boolean(vendor.tollExtra),
+            parking_extra: onCall && vendor.onCallRateMode === 'rate_plus_extras' && Boolean(vendor.parkingExtra),
+            other_extras: onCall ? vendor.otherExtras || null : null,
+            extra_phones: cleanPhones(vendor.extraPhones, vendor.phone),
             alt_contact_person: vendor.altContactPerson || null,
             alt_phone: vendor.altPhone || null,
             profit_percent: vendor.profitPercent ?? null,

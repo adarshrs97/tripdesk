@@ -1,6 +1,6 @@
 # Starciti Fleet Desk — Help & About
 
-Version 1.6.0 · 2026-12-05
+Version 1.9.0 · 2026-12-09
 
 ## About
 
@@ -12,7 +12,7 @@ Starciti Fleet Desk runs a vehicle-hire business end to end: enquiries and quote
 
 **2. Win the work** — An enquiry becomes a quote. An accepted quote becomes a booking (one-off) or a contract with dated terms (long-term). _(Pages: Customer Enquiries, Quote Builder, Customers & Contracts)_
 
-**3. Run the trips** — Contract duty: the driver’s vehicle decides the contract, and each day is a Daily Trip Ledger row (from the driver app, the office grid or an Excel import). Booked trips: allocate a verified driver and vehicle; the driver starts and finishes the trip in the app and the readings go on the booking’s duty slip. _(Pages: Bookings, Trip Planning & Dispatch, Driver App, Daily Trip Ledger)_
+**3. Run the trips** — Loose daily trips (walk-in, on-call) go in Daily Trips: cash or UPI collected on the spot, credit billed together. Contract duty: the driver’s vehicle decides the contract, and each day is a Daily Trip Ledger row (from the driver app, the office grid or an Excel import). Booked trips: allocate a verified driver and vehicle; the driver starts and finishes the trip in the app and the readings go on the booking’s duty slip. _(Pages: Bookings, Trip Planning & Dispatch, Driver App, Daily Trip Ledger, Daily Trips (loose / on-call))_
 
 **4. Get it approved** — The customer’s coordinator approves the month’s ledger from a WhatsApp link. _(Pages: Customer Logbook Approval)_
 
@@ -110,6 +110,28 @@ Feeds into: Month close & invoices, Customer sign-off, Staff attendance (“Fill
 > Tip: A locked row belongs to an issued invoice and cannot be edited.
 > Tip: Acknowledgements are shared with month close and every office user, so a gap cleared here no longer blocks invoicing.
 > Tip: One-off booking trips are not recorded here; they go on the booking’s duty slip.
+
+### Daily Trips (loose / on-call)
+
+_Menu: Trip Ledger → Daily Trips (loose) · Used by: Office staff, through the day._
+
+Record the loose trips you run every day outside contracts and quotes: who, which vehicle and driver, km, amount, and whether it was paid in cash, UPI or on credit.
+
+Steps:
+
+1. Pick the date (today by default) and press “Add trip”.
+2. Type the customer: pick a saved customer from the list, or type a walk-in name and phone.
+3. Choose the vehicle (its regular driver is filled in), the places, times, start and close km, the amount, and any toll or parking paid by the customer.
+4. Choose Cash, UPI or Credit. Credit needs a saved customer.
+5. Cash and UPI: tick “Collected” when the office has the money, or press “Mark collected” for a driver under “Cash & UPI to collect”.
+6. Credit: unbilled trips build up per customer under “Credit trips not yet billed”. Press “Bill these trips” to make one invoice (one line per trip, plus toll & parking). It then appears in Receivables and the trips are marked billed.
+
+Takes data from: Phone and walk-in customers, Vehicles and drivers.
+
+Feeds into: Receivables (credit invoices), Daily cash collection.
+
+> Tip: Contract customers still go in the Daily Ledger; trips that come through a quote go in Bookings.
+> Tip: A billed trip is locked and cannot be deleted.
 
 ### Driver App
 
@@ -231,7 +253,8 @@ Record every incoming request (phone, WhatsApp, agent) before pricing it.
 Steps:
 
 1. Log who asked: name, phone, contact person, email and the region / location, plus the sales source, dates, places and the vehicle needed.
-2. Press “Create quote” to carry the details (including region and contact person) into the Quote Builder.
+2. Choose the Service: Taxi / transfer, Day trip, Tour package, Contract or Other. A tour package also asks for nights, adults, children and hotel category. Filter the list by service.
+3. Press “Create quote” to carry the details (including region and contact person) into the Quote Builder.
 
 Takes data from: Phone, WhatsApp, agents and walk-ins.
 
@@ -246,10 +269,11 @@ Price a trip or package section by section, preview the document and track its s
 Steps:
 
 1. Pick the customer type (Individual, Group, Agent, Company, Long-term, Hotel). It decides which sections appear.
-2. For agent quotes, the agent’s contact person, position, phone and email are kept for the office only. They never appear on the quote sent to the customer.
-3. Fill vehicle and tariff. Enter a “Daily minimum ₹” if the vehicle must earn at least that much per day.
-4. Add stay, food and activities, and under “Tour guide & other items” add a guide, tickets, boat ride or any other priced item.
-5. Save and send. Mark it accepted to create a booking, or a contract for long-term hire.
+2. Pick the Service. Tour package is handled separately: only a tour package shows stay, food and activities, and its saved quote points you to the day-by-day itinerary. Taxi and day trips are vehicle work only.
+3. For agent quotes, the agent’s contact person, position, phone and email are kept for the office only. They never appear on the quote sent to the customer.
+4. Fill vehicle and tariff. Enter a “Daily minimum ₹” if the vehicle must earn at least that much per day.
+5. For a tour package add stay, food and activities. Under “Tour guide & other items” add a guide, tickets, boat ride or any other priced item.
+6. Save and send. Mark it accepted to create a booking, or a contract for long-term hire.
 
 Takes data from: Enquiries, Tariffs and rate cards, Activity master.
 
@@ -324,14 +348,18 @@ Vehicles, drivers and vendors: documents, expiry dates, verification, pay and wh
 Steps:
 
 1. Use the search box to find a vehicle, driver or vendor by number, name, phone, licence or feature.
-2. Add vehicles with registration, type, seats, fuel (including CNG + Petrol), features (AC / Non-AC, push-back seats, fixed glass…), ownership and document expiry dates. A registration number already in the fleet is refused.
-3. KM gap warning (default 15 km): the ledger flags a day whose opening km is more than this far from the previous day’s closing km, so missing or private runs are noticed. Change it per vehicle.
-4. Onboard drivers with licence, ID and police clearance; give them a vehicle (assigned vehicle for permanent drivers, vehicle driving for temporary and vendor drivers) and pay (monthly salary or day rate).
-5. Pay can also be a percentage of each trip with a minimum (Trip pay section).
-6. Press “Documents cleared — activate” once checks are done; only Active drivers can be allocated to trips. A temporary driver can be saved before the checks; an administrator may use “Approve anyway…” with a written reason.
-7. Same phone or licence number as another driver asks before saving a second record.
-8. Each driver card shows the vehicle, pay, licence expiry and whether a driver-app sign-in is set up.
-9. Add vendors who supply vehicles or drivers: contact and alternate contact, address, profit %, monthly rent and km limit (or tick “No km limit”).
+2. Vehicles and vendors are Permanent or On call. Use the All / Permanent / On call switch next to the search box.
+3. Add vehicles with registration, type, seats, fuel (including CNG + Petrol), features (AC / Non-AC, push-back seats, mic, Bluetooth, extra seats…), ownership and document expiry dates, including GPS and speed governor. On-call vehicles skip EMI and service details. A registration number already in the fleet is refused.
+4. Open a saved vehicle to add photos for sales. Photos are made smaller automatically; download them or share them from a phone (WhatsApp etc.).
+5. KM gap warning (default 15 km): the ledger flags a day whose opening km is more than this far from the previous day’s closing km, so missing or private runs are noticed. Change it per vehicle.
+6. Onboard drivers with licence, ID and police clearance, as many phone numbers as needed, and an emergency contact (name, relationship, phone). Give them a vehicle (assigned vehicle for permanent drivers, owned or hired, or vehicle driving for temporary and vendor drivers) and pay (monthly salary or day rate).
+7. Permanent drivers can be paid “minimum salary or % of customer amount, whichever is higher” (e.g. 20–25%). Temporary drivers can be paid a % of each trip with a minimum per trip. Set trip incentives and the usual rate for other work in the same form.
+8. To move a driver from temporary to permanent (or back), open the driver and pick the other type. History, documents and flags stay with the driver.
+9. Press “Documents cleared — activate” once checks are done; only Active drivers can be allocated to trips. A temporary driver can be saved before the checks; an administrator may use “Approve anyway…” with a written reason.
+10. Same phone or licence number as another driver asks before saving a second record.
+11. Each driver card shows the vehicle, pay, licence expiry and whether a driver-app sign-in is set up.
+12. Add vendors who supply vehicles or drivers, with as many phone numbers as needed. Permanent vendors need contact details only. For on-call vendors record the agreed terms: one rate for the whole job, or a rate plus extras (extra km rate, toll, parking). Every term is optional.
+13. When picking a vendor for a vehicle, type a name or part of a phone number to narrow the list.
 
 Takes data from: Vendor agreements.
 
@@ -367,7 +395,8 @@ Steps:
 1. Daily: pick the date, press “Fill from ledger” to pre-mark drivers who worked, then correct and save.
 2. Register: check the month grid for gaps.
 3. Advances: record money paid ahead of salary.
-4. Settlement: review pay, incentives and deductions per driver, then press “Settle month”. Drivers on percentage pay are paid their share of each booking they drove that month (with the minimum per trip).
+4. Daily: enter guest activity commission and any extra pay for other work (washing, errands, standby) for each driver.
+5. Settlement: review pay, incentives, commission, other work and deductions per driver, then press “Settle month”. Permanent drivers on percentage pay get the minimum salary or their share of what customers paid, whichever is higher. Temporary drivers on percentage pay get their share of each booking (with the minimum per trip).
 
 Takes data from: Daily Trip Ledger, Driver pay settings.
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { QuoteItinerariesBox } from '../itinerary/QuoteItinerariesBox';
+import { ServiceBadge } from './ServiceBadge';
 import {
   FileText,
   Plus,
@@ -37,6 +38,9 @@ import {
   AgentContact,
   QuoteExtraItem,
   QUOTE_EXTRA_ITEM_PRESETS,
+  SERVICE_TYPE_LABELS,
+  ServiceType,
+  inferServiceType,
 } from '../../engine/dispatch/types';
 import { calculateQuoteBreakdown, activitiesTotal, EMPTY_TARIFF_RATE } from '../../engine/dispatch/quoteCalculator';
 import { DispatchService, ActivityMasterItem, GuestRecord, HistoryMatch } from '../../services/dispatchService';
@@ -215,7 +219,11 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
   const [driverFlags, setDriverFlags] = useState<InternalFlag[]>([]);
   const [hotelFlags, setHotelFlags] = useState<InternalFlag[]>([]);
 
-  const sections = quoteSectionsFor(customerType);
+  const [serviceType, setServiceType] = useState<ServiceType>('taxi');
+  const baseSections = quoteSectionsFor(customerType);
+  // Stay, food and activities belong to tour packages only; taxi and day trips are vehicle work.
+  const isTourPackage = baseSections.stayFoodActivities && serviceType === 'tour_package';
+  const sections = { ...baseSections, stayFoodActivities: isTourPackage };
   const [enquiryId, setEnquiryId] = useState<string | undefined>();
 
   // Opened from an enquiry ("Create quote") or to view a quote ("View quote")
@@ -234,6 +242,8 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
         if (!e) return;
         resetBuilder();
         setEnquiryId(e.id);
+        setServiceType(inferServiceType(e) === 'contract' ? 'taxi' : inferServiceType(e));
+
         setCustomerType(BUILDER_TYPES.includes(e.customerType) ? e.customerType : 'individual');
         setSalesSource(e.salesSource || 'direct');
         setAgentName(e.agentName || '');
@@ -245,7 +255,17 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
         setVehicleCategory(e.vehicleCategory || 'sedan');
         setEstimatedKm(e.estimatedKm || 0);
         setTrip({ ...emptyTrip(), pickupDate: e.startDate || todayIso(), dropDate: e.endDate || e.startDate || todayIso(), pickupPlace: e.pickupLocation || '', dropPlace: e.dropLocation || '', days: e.estimatedDays || 1 });
-        setSpecialRequirement([e.requirement, e.notes].filter(Boolean).join(' — '));
+        const tourFacts =
+          e.serviceType === 'tour_package'
+            ? [
+                e.tourNights ? `${e.tourNights} night(s)` : '',
+                e.tourAdults ? `${e.tourAdults} adult(s)` : '',
+                e.tourChildren ? `${e.tourChildren} child(ren)` : '',
+                e.tourHotelCategory ? `${e.tourHotelCategory} hotels` : '',
+              ].filter(Boolean).join(', ')
+            : '';
+        if (e.serviceType === 'tour_package' && e.tourHotelCategory) setStay((st) => ({ ...st, required: true, propertyType: e.tourHotelCategory }));
+        setSpecialRequirement([e.requirement, tourFacts, e.notes].filter(Boolean).join(' — '));
         setMode('create');
       });
     }
@@ -352,6 +372,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
   const driverCheck = selectedDriver ? driverAssignability(selectedDriver, trip.pickupDate) : null;
 
   const resetBuilder = () => {
+    setServiceType('taxi');
     setCustomerType('individual');
     setSalesSource('direct');
     setAgentName('');
@@ -390,6 +411,8 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
     setCustomerPhone(m.customerPhone || '');
     if (q) {
       setCustomerType(BUILDER_TYPES.includes(q.customerType) ? q.customerType : 'individual');
+      const st = inferServiceType(q);
+      setServiceType(st === 'contract' ? 'taxi' : st);
       setSalesSource(q.salesSource || 'direct');
       setAgentName(q.agentName || '');
       setAgentContact(q.agentContact || {});
@@ -433,6 +456,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
     try {
       const created = await DispatchService.createQuote({
         enquiryId,
+        serviceType: sections.trip ? serviceType : 'contract',
         supplierId: sup?.id || '',
         supplierName: sup?.tradeName || '',
         customerName: customerName.trim(),
@@ -550,7 +574,11 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
     setTimeout(() => setCopiedNotification(false), 2500);
   };
 
-  const filteredQuotes = useMemo(() => (statusFilter === 'all' ? quotes : quotes.filter((q) => q.status === statusFilter)), [quotes, statusFilter]);
+  const [serviceFilter, setServiceFilter] = useState<'all' | ServiceType>('all');
+  const filteredQuotes = useMemo(
+    () => quotes.filter((q) => (statusFilter === 'all' || q.status === statusFilter) && (serviceFilter === 'all' || inferServiceType(q) === serviceFilter)),
+    [quotes, statusFilter, serviceFilter]
+  );
   const lostQuotes = useMemo(() => quotes.filter((q) => q.status === 'rejected'), [quotes]);
   const doc = selectedQuote ? DispatchService.renderQuoteDocument(selectedQuote) : null;
 
@@ -649,6 +677,35 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
                 </button>
               ))}
             </div>
+
+            {sections.trip && (
+              <div className="p-3 rounded-xl border border-line bg-paper space-y-2">
+                <span className={labelCls}>Service</span>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Service">
+                  {(['taxi', 'day_trip', 'tour_package', 'other'] as ServiceType[]).map((t) => (
+                    <button
+                      type="button"
+                      key={t}
+                      role="radio"
+                      aria-checked={serviceType === t}
+                      onClick={() => setServiceType(t)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold ${
+                        serviceType === t ? (t === 'tour_package' ? 'bg-violet-700 text-white border-violet-700' : 'bg-brand text-white border-brand') : 'bg-white border-line text-ink hover:border-brand'
+                      }`}
+                    >
+                      {SERVICE_TYPE_LABELS[t]}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-ink-soft">
+                  {isTourPackage
+                    ? 'Tour package: stay, food, activities and guide are priced here. After saving, build the day-by-day itinerary from the quote.'
+                    : baseSections.stayFoodActivities
+                    ? 'Vehicle work only. Choose Tour package to add stay, food and activities.'
+                    : 'Vehicle work for this customer type.'}
+                </p>
+              </div>
+            )}
 
             {/* Prefill from previous history */}
             <div className="relative">
@@ -1464,6 +1521,15 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
           <div className="lg:col-span-4 bg-card border border-line rounded-xl p-4 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-ink-soft">Quotations ({filteredQuotes.length})</h3>
+              <span className="flex gap-1">
+              <select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value as any)} className="text-xs border border-line rounded px-1.5 py-1" aria-label="Filter by service">
+                <option value="all">All services</option>
+                {(Object.keys(SERVICE_TYPE_LABELS) as ServiceType[]).map((t) => (
+                  <option key={t} value={t}>
+                    {SERVICE_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} className="text-xs border border-line rounded px-1.5 py-1" aria-label="Filter by status">
                 <option value="all">All</option>
                 {(Object.keys(STATUS_LABELS) as QuoteStatus[]).map((s) => (
@@ -1472,6 +1538,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
                   </option>
                 ))}
               </select>
+              </span>
             </div>
             {filteredQuotes.length === 0 && <p className="text-xs text-ink-soft">No quotations yet. Start with “New quote”.</p>}
             <div className="space-y-2 max-h-[640px] overflow-y-auto">
@@ -1486,7 +1553,10 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
                     <span className="font-mono font-bold text-brand">{q.quoteNumber}</span>
                     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${STATUS_STYLES[q.status]}`}>{STATUS_LABELS[q.status]}</span>
                   </div>
-                  <div className="font-semibold text-ink">{q.customerName}</div>
+                  <div className="font-semibold text-ink flex items-center gap-1.5">
+                    {q.customerName}
+                    <ServiceBadge type={inferServiceType(q)} />
+                  </div>
                   <div className="text-[11px] text-ink-soft truncate">
                     {CUSTOMER_TYPE_LABELS[q.customerType] || q.customerType}
                     {q.trip ? ` · ${q.trip.pickupDate} ${q.trip.pickupTime}` : ''}
@@ -1502,6 +1572,11 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
           <div className="lg:col-span-8">
             {selectedQuote && doc ? (
               <div className="bg-card border border-line rounded-xl p-6 shadow-xs space-y-5">
+                {inferServiceType(selectedQuote) === 'tour_package' && (
+                  <p className="text-[11px] font-semibold text-violet-800 bg-violet-50 border border-violet-200 rounded-lg px-3 py-2">
+                    Tour package: build or open the day-by-day itinerary below and send it with this quote.
+                  </p>
+                )}
                 <QuoteItinerariesBox quoteId={selectedQuote.id} />
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-line">
                   <div className="flex items-center gap-2">

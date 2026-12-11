@@ -3,6 +3,8 @@ import { Vehicle, Driver, Vendor, MastersService, driverAssignability, FUEL_LABE
 import { DriverOnboardingModal } from './DriverOnboardingModal';
 import { useAuth } from '../../context/AuthContext';
 import { VehicleModal } from './VehicleModal';
+import { VendorModal, vendorTermsSummary } from './VendorModal';
+import { allPhones } from '../common/PhoneListInput';
 import { FlagsService } from '../../services/flagsService';
 import { InternalFlag } from '../../engine/flags';
 import { EntityFlagBadge } from '../flags/EntityFlagBadge';
@@ -16,6 +18,16 @@ import {
   Building2,
 } from 'lucide-react';
 
+/** Soonest document expiry on a vehicle, e.g. "Insurance 2027-01-04". */
+function nextExpiry(v: Vehicle): string {
+  const docs: [string, string | null | undefined][] = [
+    ['RC', v.rcExpiry], ['Insurance', v.insuranceExpiry], ['Pollution', v.pollutionExpiry], ['Permit', v.permitExpiry],
+    ['Fitness', v.fitnessExpiry], ['GPS', v.gpsExpiry], ['Speed governor', v.speedGovernorExpiry],
+  ];
+  const next = docs.filter(([, d]) => d).sort((a, b) => String(a[1]).localeCompare(String(b[1])))[0];
+  return next ? `${next[0]} ${next[1]}` : 'Not provided';
+}
+
 export const FleetView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'vehicles' | 'drivers' | 'vendors'>('vehicles');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -25,8 +37,9 @@ export const FleetView: React.FC = () => {
   const [allFlags, setAllFlags] = useState<InternalFlag[]>([]);
   const [driverModal, setDriverModal] = useState<{ open: boolean; driver: Driver | null }>({ open: false, driver: null });
   const [vendorForm, setVendorForm] = useState<Partial<Vendor> | null>(null);
-  const [vendorError, setVendorError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [vendorCat, setVendorCat] = useState<'all' | 'permanent' | 'on_call'>('all');
+  const [vehicleCat, setVehicleCat] = useState<'all' | 'permanent' | 'on_call'>('all');
   const q = search.trim().toLowerCase();
   const qDigits = q.replace(/[^0-9a-z]/g, '');
   const hit = (...vals: (string | number | null | undefined)[]) =>
@@ -55,7 +68,7 @@ export const FleetView: React.FC = () => {
 
   const handleAdd = () => {
     if (activeTab === 'drivers') setDriverModal({ open: true, driver: null });
-    else if (activeTab === 'vendors') setVendorForm({ name: '', vendorType: 'vehicle', isActive: true });
+    else if (activeTab === 'vendors') setVendorForm({ name: '', vendorType: 'vehicle', engagement: 'permanent', isActive: true });
     else setVehicleModal({ open: true, vehicle: null });
   };
 
@@ -121,6 +134,30 @@ export const FleetView: React.FC = () => {
           placeholder={activeTab === 'vehicles' ? 'Search by number, model, type, feature…' : activeTab === 'drivers' ? 'Search by name, phone, licence, vehicle…' : 'Search by vendor, contact, phone…'}
           className="w-full md:w-96 px-3 py-2 border border-line rounded-lg text-sm bg-white"
         />
+        {activeTab !== 'drivers' && (
+          <div role="radiogroup" aria-label="Show category" className="inline-flex ml-0 md:ml-3 mt-2 md:mt-0 bg-paper border border-line rounded-lg p-0.5 text-xs align-middle">
+            {(
+              [
+                ['all', 'All'],
+                ['permanent', 'Permanent'],
+                ['on_call', 'On call'],
+              ] as const
+            ).map(([val, lbl]) => {
+              const cur = activeTab === 'vehicles' ? vehicleCat : vendorCat;
+              return (
+                <button
+                  key={val}
+                  role="radio"
+                  aria-checked={cur === val}
+                  onClick={() => (activeTab === 'vehicles' ? setVehicleCat(val) : setVendorCat(val))}
+                  className={`px-3 py-1.5 rounded-md font-semibold ${cur === val ? 'bg-white text-ink shadow-xs' : 'text-ink-soft'}`}
+                >
+                  {lbl}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* VEHICLES TAB */}
@@ -135,7 +172,7 @@ export const FleetView: React.FC = () => {
               </p>
             </div>
           ) : (
-            vehicles.filter((v) => hit(v.displayRegNo, v.regNo, v.makeModel, v.vehicleType, v.fuelType, v.ownership, ...(v.features || []), vendors.find((x) => x.id === v.vendorId)?.name)).map((v) => {
+            vehicles.filter((v) => (vehicleCat === 'all' || (v.engagement || 'permanent') === vehicleCat) && hit(v.displayRegNo, v.regNo, v.makeModel, v.vehicleType, v.fuelType, v.ownership, v.engagement === 'on_call' ? 'on call' : 'permanent', ...(v.features || []), vendors.find((x) => x.id === v.vendorId)?.name)).map((v) => {
             const vFlags = allFlags.filter(
               (f) => f.entityType === 'vehicle' && (f.entityId === v.id || f.entityId === v.regNo || f.entityId === v.displayRegNo)
             );
@@ -157,8 +194,13 @@ export const FleetView: React.FC = () => {
                         {v.makeModel || 'Model: Not provided'}
                       </span>
                     </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-brand-tint text-brand uppercase">
-                      {v.vehicleType}
+                    <span className="flex flex-col items-end gap-1">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-brand-tint text-brand uppercase">
+                        {v.vehicleType}
+                      </span>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${v.engagement === 'on_call' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                        {v.engagement === 'on_call' ? 'On call' : 'Permanent'}
+                      </span>
                     </span>
                   </div>
 
@@ -208,17 +250,15 @@ export const FleetView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center justify-between pt-1 border-t border-line/40 text-[11px]">
-                    <span className="text-ink-faint">Compliance Expiries:</span>
-                    <span className="font-mono text-ink-faint italic">
-                      {v.pollutionExpiry || 'Not provided'}
-                    </span>
+                    <span className="text-ink-faint">Next document expiry:</span>
+                    <span className="font-mono text-ink-faint italic">{nextExpiry(v)}</span>
                   </div>
                 </div>
               </div>
 
               <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
                 <span className="text-[11px] text-ink-faint">
-                  Normalised: <code className="bg-paper px-1 rounded">{v.regNo}</code>
+                  {v.ownership !== 'owned' ? `Vendor: ${vendors.find((x) => x.id === v.vendorId)?.name || '—'}` : 'Own vehicle'}
                 </span>
                 <button
                   onClick={() => setVehicleModal({ open: true, vehicle: v })}
@@ -245,7 +285,7 @@ export const FleetView: React.FC = () => {
               </p>
             </div>
           ) : (
-            drivers.filter((d) => hit(d.name, d.phone, d.altPhone1, d.licenseNo, d.badgeNo, d.driverType, d.locationOfOperation, vehicles.find((x) => x.id === d.assignedVehicleId)?.displayRegNo)).map((d) => {
+            drivers.filter((d) => hit(d.name, d.phone, d.altPhone1, d.altPhone2, ...(d.extraPhones || []), d.emergencyContactName, d.licenseNo, d.badgeNo, d.driverType, d.locationOfOperation, vehicles.find((x) => x.id === d.assignedVehicleId)?.displayRegNo)).map((d) => {
             const dFlags = allFlags.filter(
               (f) => f.entityType === 'driver' && (f.entityId === d.id || f.entityId.toLowerCase() === d.name.toLowerCase())
             );
@@ -265,7 +305,7 @@ export const FleetView: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-1 text-xs text-ink-soft mt-0.5">
                         <Phone className="w-3 h-3 text-ink-faint" />
-                        <span>{d.phone || 'Phone: Not provided'}</span>
+                        <span className="font-mono">{allPhones(d.phone, [d.altPhone1, d.altPhone2, ...(d.extraPhones || [])].filter(Boolean) as string[]).join(' · ') || 'Phone: Not provided'}</span>
                       </div>
                     </div>
                     <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-paper border border-line text-ink-soft uppercase">
@@ -278,6 +318,16 @@ export const FleetView: React.FC = () => {
                     <MapPin className="w-3 h-3 text-ink-faint" />
                     <span>{d.locationOfOperation || 'Location of operation: not set'}</span>
                   </div>
+                  {d.emergencyContactName && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-ink-faint">Emergency:</span>
+                      <span className="text-[11px]">
+                        {d.emergencyContactName}
+                        {d.emergencyContactRelation ? ` (${d.emergencyContactRelation})` : ''}
+                        {d.emergencyContactPhone ? <span className="font-mono"> {d.emergencyContactPhone}</span> : null}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span className="text-ink-faint">Vehicle:</span>
                     <span className="font-mono text-[11px]">
@@ -368,44 +418,47 @@ export const FleetView: React.FC = () => {
             <thead className="bg-paper text-ink-soft uppercase">
               <tr>
                 <th className="px-4 py-2 text-left">Vendor</th>
+                <th className="px-4 py-2 text-left">Category</th>
                 <th className="px-4 py-2 text-left">Type</th>
                 <th className="px-4 py-2 text-left">Contact</th>
-                <th className="px-4 py-2 text-right">Monthly rent</th>
-                <th className="px-4 py-2 text-right">Profit %</th>
-                <th className="px-4 py-2 text-right">KM limit / addl ₹</th>
-                <th className="px-4 py-2 text-left">Maintenance</th>
+                <th className="px-4 py-2 text-left">Agreed terms (on call)</th>
+                <th className="px-4 py-2 text-left">Vehicles</th>
                 <th className="px-4 py-2 text-left">Drivers</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {vendors.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-ink-soft">
+                  <td colSpan={7} className="px-4 py-8 text-center text-ink-soft">
                     No vendors yet. Add the owners of hired vehicles, hotels and activity providers here.
                   </td>
                 </tr>
               ) : (
-                vendors.filter((v) => hit(v.name, v.vendorType, v.contactPerson, v.phone, v.altContactPerson, v.altPhone, v.email, v.address)).map((v) => (
+                vendors
+                  .filter((v) => (vendorCat === 'all' || (v.engagement || 'permanent') === vendorCat) && hit(v.name, v.vendorType, v.contactPerson, v.altContactPerson, v.email, v.address, ...allPhones(v.phone, v.extraPhones), v.altPhone, v.engagement === 'on_call' ? 'on call' : 'permanent'))
+                  .map((v) => (
                   <tr key={v.id} className="hover:bg-paper/50 cursor-pointer" onClick={() => setVendorForm(v)}>
                     <td className="px-4 py-2 font-semibold text-ink">
                       <Building2 className="inline w-3.5 h-3.5 mr-1 text-brand" />
                       {v.name}
+                      {!v.isActive && <span className="ml-1 text-[10px] text-ink-faint">(inactive)</span>}
+                    </td>
+                    <td className="px-4 py-2">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${v.engagement === 'on_call' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                        {v.engagement === 'on_call' ? 'On call' : 'Permanent'}
+                      </span>
                     </td>
                     <td className="px-4 py-2 capitalize">{v.vendorType}</td>
                     <td className="px-4 py-2">
-                      {v.contactPerson} {v.phone && <span className="font-mono text-ink-faint">{v.phone}</span>}
+                      {v.contactPerson} {allPhones(v.phone, v.extraPhones).map((p) => <span key={p} className="font-mono text-ink-faint mr-1">{p}</span>)}
                       {(v.altContactPerson || v.altPhone) && (
                         <div className="text-[11px] text-ink-faint">
                           Alt: {v.altContactPerson} {v.altPhone && <span className="font-mono">{v.altPhone}</span>}
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-2 text-right font-mono">{v.monthlyRent ? `₹${v.monthlyRent.toLocaleString('en-IN')}` : '—'}</td>
-                    <td className="px-4 py-2 text-right font-mono">{v.profitPercent != null ? `${v.profitPercent}%` : '—'}</td>
-                    <td className="px-4 py-2 text-right font-mono">
-                      {v.noKmLimit ? 'No limit' : `${v.kmLimit ?? '—'} / ${v.additionalKmRate ?? '—'}`}
-                    </td>
-                    <td className="px-4 py-2">{v.maintenanceTerms || '—'}</td>
+                    <td className="px-4 py-2">{vendorTermsSummary(v)}</td>
+                    <td className="px-4 py-2 font-mono">{vehicles.filter((x) => x.vendorId === v.id).map((x) => x.displayRegNo).join(', ') || '—'}</td>
                     <td className="px-4 py-2">{drivers.filter((d) => d.vendorId === v.id).map((d) => d.name).join(', ') || '—'}</td>
                   </tr>
                 ))
@@ -441,111 +494,15 @@ export const FleetView: React.FC = () => {
       )}
 
       {vendorForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-line max-w-lg w-full p-6 space-y-3 text-xs">
-            <h3 className="text-base font-bold text-ink">{vendorForm.id ? 'Edit vendor' : 'Add vendor'}</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2">
-                <label className="block font-semibold mb-1">Name *</label>
-                <input value={vendorForm.name || ''} onChange={(e) => setVendorForm({ ...vendorForm, name: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Type</label>
-                <select value={vendorForm.vendorType || 'vehicle'} onChange={(e) => setVendorForm({ ...vendorForm, vendorType: e.target.value as Vendor['vendorType'] })} className="w-full px-3 py-2 border border-line rounded-lg">
-                  <option value="vehicle">Vehicle</option>
-                  <option value="hotel">Hotel / stay</option>
-                  <option value="activity">Activity</option>
-                  <option value="food">Food</option>
-                  <option value="guide">Guide</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Contact person</label>
-                <input value={vendorForm.contactPerson || ''} onChange={(e) => setVendorForm({ ...vendorForm, contactPerson: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Phone</label>
-                <input value={vendorForm.phone || ''} onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg font-mono" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Email</label>
-                <input value={vendorForm.email || ''} onChange={(e) => setVendorForm({ ...vendorForm, email: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Alternate contact person</label>
-                <input value={vendorForm.altContactPerson || ''} onChange={(e) => setVendorForm({ ...vendorForm, altContactPerson: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Alternate phone</label>
-                <input value={vendorForm.altPhone || ''} onChange={(e) => setVendorForm({ ...vendorForm, altPhone: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg font-mono" />
-              </div>
-              <div className="col-span-2">
-                <label className="block font-semibold mb-1">Address</label>
-                <textarea rows={2} value={vendorForm.address || ''} onChange={(e) => setVendorForm({ ...vendorForm, address: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg" />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Profit % (our margin)</label>
-                <input type="number" min={0} max={100} step="0.5" value={vendorForm.profitPercent ?? ''} onChange={(e) => setVendorForm({ ...vendorForm, profitPercent: e.target.value ? Number(e.target.value) : null })} className="w-full px-3 py-2 border border-line rounded-lg font-mono" />
-              </div>
-              {vendorForm.vendorType === 'vehicle' && (
-                <>
-                  <div>
-                    <label className="block font-semibold mb-1">Monthly rent ₹</label>
-                    <input type="number" min={0} value={vendorForm.monthlyRent ?? ''} onChange={(e) => setVendorForm({ ...vendorForm, monthlyRent: e.target.value ? Number(e.target.value) : null })} className="w-full px-3 py-2 border border-line rounded-lg font-mono" />
-                  </div>
-                  <div className="flex items-end">
-                    <label className="flex items-center gap-2 font-semibold pb-2">
-                      <input type="checkbox" checked={Boolean(vendorForm.noKmLimit)} onChange={(e) => setVendorForm({ ...vendorForm, noKmLimit: e.target.checked })} />
-                      No km limit
-                    </label>
-                  </div>
-                  {!vendorForm.noKmLimit && (
-                    <>
-                      <div>
-                        <label className="block font-semibold mb-1">KM limit</label>
-                        <input type="number" min={0} value={vendorForm.kmLimit ?? ''} onChange={(e) => setVendorForm({ ...vendorForm, kmLimit: e.target.value ? Number(e.target.value) : null })} className="w-full px-3 py-2 border border-line rounded-lg font-mono" />
-                      </div>
-                      <div>
-                        <label className="block font-semibold mb-1">Additional KM ₹</label>
-                        <input type="number" min={0} value={vendorForm.additionalKmRate ?? ''} onChange={(e) => setVendorForm({ ...vendorForm, additionalKmRate: e.target.value ? Number(e.target.value) : null })} className="w-full px-3 py-2 border border-line rounded-lg font-mono" />
-                      </div>
-                    </>
-                  )}
-                  <div className="col-span-2">
-                    <label className="block font-semibold mb-1">How maintenance / running cost is handled</label>
-                    <input value={vendorForm.maintenanceTerms || ''} onChange={(e) => setVendorForm({ ...vendorForm, maintenanceTerms: e.target.value })} className="w-full px-3 py-2 border border-line rounded-lg" />
-                  </div>
-                </>
-              )}
-            </div>
-            {vendorError && <p role="alert" className="text-red-700 bg-red-50 border border-red-200 rounded p-2">{vendorError}</p>}
-            <div className="flex justify-end gap-2 pt-3 border-t border-line">
-              <button onClick={() => { setVendorForm(null); setVendorError(null); }} className="px-4 py-2 border border-line rounded-lg">
-                Cancel
-              </button>
-              <button
-                disabled={!vendorForm.name?.trim()}
-                onClick={async () => {
-                  setVendorError(null);
-                  const name = vendorForm.name!.trim().toLowerCase();
-                  const dup = vendors.find((x) => x.id !== vendorForm.id && x.name.trim().toLowerCase() === name);
-                  if (dup && !window.confirm(`A vendor called "${dup.name}" already exists. Save another one anyway?`)) return;
-                  try {
-                    await MastersService.saveVendor({ ...(vendorForm as Vendor), name: vendorForm.name!.trim() });
-                    setVendorForm(null);
-                    await loadData();
-                  } catch (e: any) {
-                    setVendorError(e.message || 'Could not save the vendor.');
-                  }
-                }}
-                className="px-4 py-2 bg-brand text-white rounded-lg font-semibold disabled:opacity-50"
-              >
-                Save vendor
-              </button>
-            </div>
-          </div>
-        </div>
+        <VendorModal
+          vendor={vendorForm}
+          vendors={vendors}
+          onClose={() => setVendorForm(null)}
+          onSaved={async () => {
+            setVendorForm(null);
+            await loadData();
+          }}
+        />
       )}
     </div>
   );

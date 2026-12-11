@@ -58,10 +58,10 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
   // Invoice Header Fields
   const [invoiceType, setInvoiceType] = useState<InvoiceType>('tax_invoice');
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>(activeSupplier.id);
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(prefill?.customerId || '');
   // Who is billed: a one-time customer (kept only on this invoice, not added to the customer list),
   // an existing customer, or a new customer that is also saved to the customer list.
-  const [customerMode, setCustomerMode] = useState<'onetime' | 'existing' | 'save'>('onetime');
+  const [customerMode, setCustomerMode] = useState<'onetime' | 'existing' | 'save'>(prefill?.customerId ? 'existing' : 'onetime');
   const isNewCustomer = customerMode !== 'existing';
   const [issued, setIssued] = useState<{ id: string; number: string; total: number } | null>(null);
   const [newCustName, setNewCustName] = useState(prefill?.customer.name || '');
@@ -141,7 +141,7 @@ export const QuickInvoiceModal: React.FC<QuickInvoiceModalProps> = ({
         }
       }
 
-      if (custList.length > 0 && !selectedCustomerId) {
+      if (custList.length > 0 && !selectedCustomerId && !prefill?.customerId) {
         setSelectedCustomerId(custList[0].id);
       }
     }

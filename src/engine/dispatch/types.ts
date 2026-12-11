@@ -28,6 +28,38 @@ export const SALES_SOURCE_LABELS: Record<SalesSource, string> = {
 export type EnquiryStatus = 'new' | 'quoted' | 'converted' | 'lost';
 export type VehicleCategory = 'sedan' | 'suv' | 'tempo' | 'luxury';
 
+/**
+ * What the customer is asking for. Tour packages are handled separately from vehicle work:
+ * they carry stay, food, activities, guide and a day-by-day itinerary.
+ */
+export type ServiceType = 'taxi' | 'day_trip' | 'tour_package' | 'contract' | 'other';
+
+export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
+  taxi: 'Taxi / transfer',
+  day_trip: 'Day trip',
+  tour_package: 'Tour package',
+  contract: 'Contract (monthly / long-term)',
+  other: 'Other',
+};
+
+/** Service type of an older record that was saved before service types existed. */
+export function inferServiceType(r: {
+  serviceType?: ServiceType;
+  requirement?: string;
+  customerType?: CustomerType;
+  stay?: { required?: boolean } | null;
+  food?: { required?: boolean } | null;
+  activities?: unknown[] | null;
+}): ServiceType {
+  if (r.serviceType) return r.serviceType;
+  if (r.customerType === 'long_term' || r.customerType === 'hotel_contract') return 'contract';
+  const req = (r.requirement || '').toLowerCase();
+  if (/package|tour/.test(req)) return 'tour_package';
+  if (/contract/.test(req)) return 'contract';
+  if (r.stay?.required || r.food?.required || (r.activities && r.activities.length > 0)) return 'tour_package';
+  return 'taxi';
+}
+
 export interface CustomerEnquiry {
   id: string;
   enquiryDate: string; // YYYY-MM-DD
@@ -42,6 +74,12 @@ export interface CustomerEnquiry {
   /** Region / location the enquiry is for, e.g. Munnar, North Kerala. */
   region?: string;
   requirement?: string; // vehicle, driver, activity, hotel, guide, package or special requirement
+  serviceType?: ServiceType;
+  /** Tour package only: number of nights, adults and children, and hotel category wanted. */
+  tourNights?: number;
+  tourAdults?: number;
+  tourChildren?: number;
+  tourHotelCategory?: string;
   pickupLocation: string;
   dropLocation: string;
   startDate: string;
@@ -238,6 +276,7 @@ export interface LongTermContractDetails {
 export interface Quote {
   id: string;
   quoteNumber: string; // e.g. Q-2026-001
+  serviceType?: ServiceType;
   enquiryId?: string;
   supplierId: string; // issuing company profile
   supplierName: string;
@@ -294,6 +333,7 @@ export type BookingStatus = 'confirmed' | 'dispatched' | 'running' | 'completed'
 export interface Booking {
   id: string;
   bookingNumber: string; // e.g. BK-2026-001
+  serviceType?: ServiceType;
   quoteId?: string;
   supplierId: string;
   supplierName: string;

@@ -19,6 +19,8 @@ import {
   CorporateDetails,
   HotelContractDetails,
   LongTermContractDetails,
+  inferServiceType,
+  ServiceType,
 } from '../engine/dispatch/types';
 import { calculateQuoteBreakdown, activitiesTotal } from '../engine/dispatch/quoteCalculator';
 import { FlagsService } from './flagsService';
@@ -57,6 +59,7 @@ export interface HistoryMatch {
 
 export interface CreateQuoteParams {
   enquiryId?: string;
+  serviceType?: ServiceType;
   supplierId: string;
   supplierName: string;
   customerName: string;
@@ -211,6 +214,7 @@ function bookingToRow(b: Booking): Record<string, any> {
       dutySlip: (b as any).dutySlip,
       invoiceId: b.invoiceId,
       invoiceNumber: (b as any).invoiceNumber,
+      serviceType: b.serviceType,
     },
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -251,6 +255,7 @@ function rowToBooking(r: any): Booking {
     overrideReason: r.override_reason || undefined,
     invoiceId: r.invoice_id || p.invoiceId,
     ...(p.invoiceNumber ? { invoiceNumber: p.invoiceNumber } : {}),
+    ...(p.serviceType ? { serviceType: p.serviceType } : {}),
     dutySlipId: p.dutySlipId,
     ...(p.dutySlip ? { dutySlip: p.dutySlip } : {}),
     travellers: r.travellers || [],
@@ -321,6 +326,8 @@ async function dbSelect<T>(table: string, map: (r: any) => T, order = 'created_a
 export interface BookingInvoiceDraft {
   bookingId: string;
   bookingNumber: string;
+  /** Bill this saved customer (e.g. credit daily trips) instead of a one-time customer. */
+  customerId?: string;
   customer: { name: string; phone: string; email: string };
   items: Array<{ description: string; quantity: number; unit: string; rate: number }>;
   taxRatePercent: number;
@@ -481,6 +488,7 @@ export class DispatchService {
       id: uuid(),
       quoteNumber,
       enquiryId: params.enquiryId,
+      serviceType: isContract ? 'contract' : params.serviceType || inferServiceType(params),
       supplierId: params.supplierId,
       supplierName: params.supplierName,
       customerName: params.customerName,
@@ -667,6 +675,7 @@ export class DispatchService {
       id: uuid(),
       bookingNumber,
       quoteId: quote.id,
+      serviceType: inferServiceType(quote),
       supplierId: quote.supplierId,
       supplierName: quote.supplierName,
       customerName: quote.customerName,

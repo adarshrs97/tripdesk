@@ -12,6 +12,7 @@ const SettingsManager = lazy(() => import('./components/settings/SettingsManager
 const CustomersView = lazy(() => import('./components/masters/CustomersView').then((m) => ({ default: m.CustomersView })));
 const FleetView = lazy(() => import('./components/masters/FleetView').then((m) => ({ default: m.FleetView })));
 const TemplateBuilder = lazy(() => import('./components/templates/TemplateBuilder').then((m) => ({ default: m.TemplateBuilder })));
+const DailyTripsView = lazy(() => import('./components/ledger/DailyTripsView').then((m) => ({ default: m.DailyTripsView })));
 const OfficeLedgerGrid = lazy(() => import('./components/ledger/OfficeLedgerGrid').then((m) => ({ default: m.OfficeLedgerGrid })));
 const DriverMobileView = lazy(() => import('./components/ledger/DriverMobileView').then((m) => ({ default: m.DriverMobileView })));
 const CustomerApprovalPortal = lazy(() => import('./components/ledger/CustomerApprovalPortal').then((m) => ({ default: m.CustomerApprovalPortal })));
@@ -51,7 +52,7 @@ const AppContent: React.FC = () => {
     const rawHash = window.location.hash.replace('#', '');
     const hash = rawHash.split('?')[0] as ViewId;
     const validViews: ViewId[] = [
-      'dashboard', 'ledger', 'invoices', 'receivables', 'customers', 'fleet',
+      'dashboard', 'ledger', 'dailytrips', 'invoices', 'receivables', 'customers', 'fleet',
       'settings', 'suppliers', 'templates', 'driver', 'approvals', 'enquiries', 'quotes', 'itineraries', 'bookings', 'tripplanning', 'accounts', 'expenses', 'compliance', 'flags', 'reports', 'staff'
     ];
     if (validViews.includes(hash)) return hash;
@@ -101,6 +102,9 @@ const AppContent: React.FC = () => {
 
       case 'templates':
         return <TemplateBuilder />;
+
+      case 'dailytrips':
+        return <DailyTripsView />;
 
       case 'ledger':
         return (

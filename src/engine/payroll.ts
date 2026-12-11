@@ -19,6 +19,8 @@ export interface AttendanceRecord {
   nightTrips: number;
   normalTrips: number;
   commission: number; // for trips / guest activities the driver brought in
+  /** Extra pay for other work that day (washing, errands, standby…). */
+  otherWork?: number;
   notes?: string;
 }
 
@@ -64,6 +66,7 @@ export interface SalaryResult {
   incentives: { office: number; transfer: number; night: number; normal: number; total: number };
   tripCounts: { office: number; transfer: number; night: number; normal: number };
   commission: number;
+  otherWork: number;
   gross: number;
   advances: AdvanceRecord[];
   advancesTotal: number;
@@ -108,7 +111,23 @@ export function calculateDriverSalary(
 
   let basePay = 0;
   let basis = '';
-  if (driver.payMode === 'percent' && Number(driver.payPercent) > 0) {
+  if (driver.payMode === 'percent' && Number(driver.payPercent) > 0 && driver.driverType === 'permanent') {
+    // Permanent drivers: a fixed minimum salary, or the agreed share (e.g. 20-25%) of what customers paid, whichever is higher.
+    const pct = Number(driver.payPercent);
+    const salary = Number(driver.monthlySalary || 0);
+    const perDay = salary / daysInMonth;
+    const unpaidDays = leave + absent + half * 0.5;
+    const minimum = round2(Math.max(0, salary - perDay * unpaidDays));
+    const revenue = tripAmounts.reduce((s, a) => s + Math.max(0, a), 0);
+    const share = round2((revenue * pct) / 100);
+    basePay = Math.max(minimum, share);
+    basis =
+      share > minimum
+        ? `${pct}% of ₹${revenue.toLocaleString('en-IN')} customer amount (above the ₹${minimum.toLocaleString('en-IN')} minimum)`
+        : `Minimum salary ₹${minimum.toLocaleString('en-IN')} (${pct}% of ₹${revenue.toLocaleString('en-IN')} = ₹${share.toLocaleString('en-IN')} is lower)`;
+    if (!salary) warnings.push('Minimum monthly salary not set for this driver.');
+    if (unmarked > 0) warnings.push(`${unmarked} day(s) not marked — paid as worked.`);
+  } else if (driver.payMode === 'percent' && Number(driver.payPercent) > 0) {
     const pct = Number(driver.payPercent);
     const min = Number(driver.payMinAmount || 0);
     basePay = round2(tripAmounts.reduce((sum, amt) => sum + Math.max(Math.round((Math.max(0, amt) * pct) / 100), min), 0));
@@ -146,12 +165,13 @@ export function calculateDriverSalary(
   };
   incentives.total = round2(incentives.office + incentives.transfer + incentives.night + incentives.normal);
   const commission = round2(mine.reduce((s, a) => s + Number(a.commission || 0), 0));
+  const otherWork = round2(mine.reduce((s, a) => s + Number(a.otherWork || 0), 0));
 
   const due = advances.filter(
     (a) => a.driverId === driver.id && a.date <= monthEnd && (!a.recoveredInMonth || a.recoveredInMonth === month)
   );
   const advancesTotal = round2(due.reduce((s, a) => s + Number(a.amount || 0), 0));
-  const gross = round2(basePay + incentives.total + commission);
+  const gross = round2(basePay + incentives.total + commission + otherWork);
   const net = round2(gross - advancesTotal);
   if (net < 0) warnings.push('Advances exceed this month\'s pay; the balance carries to next month.');
 
@@ -169,6 +189,7 @@ export function calculateDriverSalary(
     incentives,
     tripCounts,
     commission,
+    otherWork,
     gross,
     advances: due,
     advancesTotal,

@@ -24,6 +24,7 @@ interface HeaderProps {
 
 const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Operational Dashboard', subtitle: 'Real-time overview of fleet, contracts, dues & action items' },
+  dailytrips: { title: 'Daily Trips', subtitle: 'Loose and on-call trips: cash, UPI or credit' },
   ledger: { title: 'Daily Trip Ledger', subtitle: 'Office calendar grid & mobile driver log reconciliation' },
   invoices: { title: 'Invoices & Billing', subtitle: 'Template-driven monthly contracts & package billing' },
   receivables: { title: 'Receivables & Payments', subtitle: 'Outstanding invoices, payments, TDS, credit notes and statements' },

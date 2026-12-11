@@ -3,7 +3,7 @@
  * Starciti Fleet Desk - Small-Business Fleet & Contract Billing Engine
  */
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.9.0';
 export const APP_BUILD_DATE = '2026-12-09';
 export const APP_BUILD_STAGE = 'Production Ready';
 export const APP_NAME = 'Starciti Fleet Desk';

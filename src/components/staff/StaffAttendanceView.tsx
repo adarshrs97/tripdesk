@@ -216,7 +216,8 @@ export const StaffAttendanceView: React.FC = () => {
                   <th className="px-2 py-2">Transfer</th>
                   <th className="px-2 py-2">Night</th>
                   <th className="px-2 py-2">Normal</th>
-                  <th className="px-2 py-2">Commission ₹</th>
+                  <th className="px-2 py-2">Guest activity / commission ₹</th>
+                  <th className="px-2 py-2">Other work ₹</th>
                   <th className="text-left px-2 py-2">Notes</th>
                 </tr>
               </thead>
@@ -265,6 +266,18 @@ export const StaffAttendanceView: React.FC = () => {
                           disabled={!r}
                           value={r?.commission ?? 0}
                           onChange={(e) => setDriverDay(d.id, { commission: Math.max(0, Number(e.target.value)) })}
+                          className={`${input} w-24 text-right disabled:bg-gray-100`}
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <input
+                          type="number"
+                          min={0}
+                          aria-label={`Other work pay for ${d.name}`}
+                          title="Extra pay for other work that day (washing, errands, standby…)"
+                          disabled={!r}
+                          value={r?.otherWork ?? 0}
+                          onChange={(e) => setDriverDay(d.id, { otherWork: Math.max(0, Number(e.target.value)) })}
                           className={`${input} w-24 text-right disabled:bg-gray-100`}
                         />
                       </td>
@@ -440,12 +453,14 @@ export const StaffAttendanceView: React.FC = () => {
                   <div className="text-gray-700">{d.driverType.replace('_', '-')}</div>
                   {d.payMode === 'percent' && (
                     <div className="text-[11px] bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
-                      Paid {d.payPercent}% of each booking{d.payMinAmount ? `, minimum ₹${d.payMinAmount} per trip` : ''} (change in Fleet → Drivers).
+                      {permanent
+                        ? `Paid the minimum salary or ${d.payPercent}% of what customers paid for this driver's bookings, whichever is higher (change in Fleet → Drivers).`
+                        : `Paid ${d.payPercent}% of each booking${d.payMinAmount ? `, minimum ₹${d.payMinAmount} per trip` : ''} (change in Fleet → Drivers).`}
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2">
                     <label className="font-semibold">
-                      {permanent ? 'Monthly salary ₹' : 'Day rate ₹'}
+                      {permanent ? (d.payMode === 'percent' ? 'Minimum monthly salary ₹' : 'Monthly salary ₹') : 'Day rate ₹'}
                       <input
                         type="number"
                         min={0}
@@ -487,9 +502,15 @@ export const StaffAttendanceView: React.FC = () => {
                     <span className="font-mono">{inr(s.incentives.total)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Commission</span>
+                    <span>Guest activity incentive / commission</span>
                     <span className="font-mono">{inr(s.commission)}</span>
                   </div>
+                  {s.otherWork > 0 && (
+                    <div className="flex justify-between">
+                      <span>Other work</span>
+                      <span className="font-mono">{inr(s.otherWork)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between border-t border-gray-300 pt-1 font-semibold">
                     <span>Gross</span>
                     <span className="font-mono">{inr(s.gross)}</span>

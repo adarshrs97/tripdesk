@@ -63,6 +63,9 @@ importers:
       axe-core:
         specifier: ^4.14.1
         version: 4.14.1
+      fake-indexeddb:
+        specifier: ^6.2.8
+        version: 6.2.8
       pdf-parse:
         specifier: ^2.4.5
         version: 2.4.5
@@ -837,6 +840,10 @@ packages:
 
   expr-eval@2.0.2:
     resolution: {integrity: sha512-4EMSHGOPSwAfBiibw3ndnP0AvjDWLsMvGOvWEZ2F96IGk0bIVdjQisOHxReSkE13mHcfbuCiXw+G4y0zv6N8Eg==}
+
+  fake-indexeddb@6.2.8:
+    resolution: {integrity: sha512-mpVW/HLUqwKXJ6F/s0hMgdK1eQfM4ncTHDioNGHWL0WKV3VcZCoZq1NKgboBbAge07aRCO7L48yziKssL59XEQ==}
+    engines: {node: '>=18'}
 
   fast-glob@3.3.3:
     resolution: {integrity: sha512-7MptL8U0cqcFdzIzwOTHoilX9x5BrNqye7Z/LuC7kCMRio1EMSyqRK3BEAUD7sXRq4iT4AzTVuZdhgQ2TCvYLg==}
@@ -2009,6 +2016,8 @@ snapshots:
   expect-type@1.4.0: {}
 
   expr-eval@2.0.2: {}
+
+  fake-indexeddb@6.2.8: {}
 
   fast-glob@3.3.3:
     dependencies:

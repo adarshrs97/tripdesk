@@ -40,6 +40,7 @@ export interface SupplierProfile {
 export type ViewId = 
   | 'dashboard'
   | 'ledger'
+  | 'dailytrips'
   | 'invoices'
   | 'receivables'
   | 'customers'
