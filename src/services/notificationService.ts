@@ -1,7 +1,7 @@
 // Live notifications for the header bell and the Dashboard "Needs your attention" feed.
 // Everything is computed from real records; nothing is seeded.
 import { ViewId } from '../types';
-import { MastersService, driverAssignability } from './mastersService';
+import { MastersService } from './mastersService';
 import { DispatchService } from './dispatchService';
 import { ComplianceService } from './complianceService';
 import { ledgerService } from './ledgerService';
@@ -138,7 +138,7 @@ export const NotificationService = {
       /* ignore */
     }
 
-    // 5. Drivers: pending verification, temporary validity ending
+    // 5. Drivers: pending verification
     const pending = drivers.filter((d) => d.isActive && d.verificationStatus === 'pending_verification');
     if (pending.length > 0) {
       items.push({
@@ -152,24 +152,6 @@ export const NotificationService = {
         dashboard: false,
       });
     }
-    for (const d of drivers.filter((x) => x.driverType === 'temporary' && x.validTo)) {
-      const left = daysBetween(d.validTo!, today);
-      if (left >= 0 && left <= 3) {
-        items.push({
-          id: `temp-${d.id}-${d.validTo}`,
-          title: 'Temporary driver expiring',
-          tag: left === 0 ? 'TODAY' : `${left} DAYS`,
-          tone: 'amber',
-          text: `${d.name}'s validity ends on ${d.validTo}. Renew to keep assigning.`,
-          action: 'Open driver',
-          view: 'fleet',
-          dashboard: false,
-        });
-      } else if (left < 0 && driverAssignability(d).assignable === false && d.verificationStatus === 'active') {
-        // already expired: covered by the fleet screen, no repeat alert
-      }
-    }
-
     // 6. Sales: quotes about to expire, bookings without a vehicle
     for (const q of quotes.filter((x) => (x.status === 'sent' || x.status === 'viewed') && x.validUntil)) {
       const left = daysBetween(q.validUntil, today);

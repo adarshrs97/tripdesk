@@ -80,6 +80,7 @@ export interface CustomerEnquiry {
   tourAdults?: number;
   tourChildren?: number;
   tourHotelCategory?: string;
+  tourRooms?: number;
   pickupLocation: string;
   dropLocation: string;
   startDate: string;

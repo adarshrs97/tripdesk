@@ -240,6 +240,17 @@ Booking trips are recorded on the booking's duty slip, not in the monthly contra
 
 ## 5. Special Features Explained Simply
 
+### Added after client feedback (December 2026)
+- **Daily Trips:** separate Toll and Parking boxes; our cost, commission paid and our margin (office only, never printed; toll and parking are not counted); a warning when a trip looks already entered.
+- **Vehicles:** pick by typing the model (e.g. Ertiga) or number. **Add driver-cum-owner** creates the vendor, vehicle and driver together.
+- **Vendors:** areas of operation (city, state, country), special notes, and **Block this vendor** with a reason.
+- **Drivers:** two emergency mobile numbers.
+- **Driver pay:** no validity dates on driver registration; a **waiting bata** for days a driver comes in and gets no trip; **Incentive** and **Extra work** are entered daily with what each was for, and listed in the month's pay.
+- **Find any trip:** search all dates, or list **Upcoming trips**, on the Daily Trips page.
+- **Future bookings:** record them as enquiries (Tour package for rooms and activities, with adults and rooms) and view **Upcoming, by travel date**.
+- **Vehicle bills:** Compliance Calendar → **Add maintenance / repair cost**; see them under **Maintenance & costs**.
+- **Customers:** state and country; optional **Usual travel** (Transfer, or Tourist → Temples / Sightseeing / Both) for individuals and groups. Co-travellers’ names and WhatsApp numbers are added on the quote, under **Travellers (optional)**.
+
 ### New in v1.9.0 (December 2026): Daily Trips (loose / on-call)
 - **Trip Ledger → Daily Trips (loose)** records the loose trips run every day outside contracts and quotes: customer (saved or walk-in), vehicle, driver, places, times, km, amount and toll / parking.
 - **Payment:** Cash, UPI or Credit. Tick **Collected** when the office has the cash or UPI, or press **Mark collected** for a driver's trips.

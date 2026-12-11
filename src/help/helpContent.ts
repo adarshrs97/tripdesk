@@ -109,7 +109,7 @@ export const GLOSSARY = {
   },
   attendanceStatus: {
     term: 'Attendance status',
-    text: 'Present = full day, Half day = half pay, Leave and Absent = unpaid for permanent staff, Reported (not driving) = present but no trip. Temporary and vendor drivers are paid only for days worked.',
+    text: 'Present = full day, Half day = half pay, Leave and Absent = unpaid for permanent staff, Waiting (no trip) = came in but got no trip. Temporary and vendor drivers are paid only for days worked, and get the waiting bata (if set) for a waiting day instead of the day rate.',
   },
   dayRate: {
     term: 'Day rate',
@@ -161,7 +161,7 @@ export const GLOSSARY = {
   },
   driverVerification: {
     term: 'Driver verification',
-    text: 'A driver can be assigned to trips only after licence and ID checks are marked verified. Temporary drivers also stop being assignable after their valid-to date.',
+    text: 'A driver can be assigned to trips only after licence and ID checks are marked verified. There are no validity dates: a registered driver can be given duties whenever one is available.',
   },
 } as const;
 
@@ -190,8 +190,11 @@ export const PAGE_HELP: Record<ViewId, PageHelp> = {
     steps: [
       'Pick the date (today by default) and press “Add trip”.',
       'Type the customer: pick a saved customer from the list, or type a walk-in name and phone.',
-      'Choose the vehicle (its regular driver is filled in), the places, times, start and close km, the amount, and any toll or parking paid by the customer.',
+      'Choose the vehicle (type the model, e.g. “Ertiga”, or the number; its regular driver is filled in), the places, times, start and close km, the amount, and any toll and parking paid by the customer.',
+      'Under “Our side” enter our cost and any commission paid. Margin = trip amount − cost − commission (toll and parking are left out). These never appear on an invoice.',
+      'If the trip looks like one already entered that day (same vehicle and starting km or time, or same customer and route), you are asked before a second one is saved.',
       'Choose Cash, UPI or Credit. Credit needs a saved customer.',
+      'To find a trip from any date, type in “Search all dates” (customer, phone, place, vehicle, driver or date). “Upcoming trips” lists trips dated after today. Press a date to open that day.',
       'Cash and UPI: tick “Collected” when the office has the money, or press “Mark collected” for a driver under “Cash & UPI to collect”.',
       'Credit: unbilled trips build up per customer under “Credit trips not yet billed”. Press “Bill these trips” to make one invoice (one line per trip, plus toll & parking). It then appears in Receivables and the trips are marked billed.',
     ],
@@ -265,7 +268,8 @@ export const PAGE_HELP: Record<ViewId, PageHelp> = {
     who: 'Administrator, when a customer signs, renews or changes rates.',
     steps: [
       'Search the list by name, phone, GSTIN, email or city before adding someone new.',
-      'Add the customer: legal name, type (including Group), address, GSTIN/PAN and payment terms (days). If the name, phone, GSTIN or email matches an existing customer, you are asked before a second record is made.',
+      'For individuals and groups you can mark “Usual travel”: Transfer (simple taxi) or Tourist (Temples, Sightseeing or Both).',
+      'Add the customer: legal name, type (including Group), address with state and country, GSTIN/PAN and payment terms (days). If the name, phone, GSTIN or email matches an existing customer, you are asked before a second record is made.',
       'Create the contract: billing entity, monthly (Format A) or per-trip (Format B), and validity dates.',
       'Use Manage contract to renew (new dated terms), revise rates from a date, or close it.',
     ],
@@ -282,7 +286,9 @@ export const PAGE_HELP: Record<ViewId, PageHelp> = {
     steps: [
       'Log who asked: name, phone, contact person, email and the region / location, plus the sales source, dates, places and the vehicle needed.',
       'Choose the Service: Taxi / transfer, Day trip, Tour package, Contract or Other. A tour package also asks for nights, adults, children and hotel category. Filter the list by service.',
-      'Press “Create quote” to carry the details (including region and contact person) into the Quote Builder.',
+      'Future work (a group next February, a room booking) goes here first. For rooms, activities or a package choose Service “Tour package”; give adults, rooms and the travel dates.',
+      '“Upcoming, by travel date” lists what is still to come, soonest first.',
+      'Press “Create quote” to carry the details (including region and contact person) into the Quote Builder. Transport is optional: price only what you are providing.',
     ],
     feedsFrom: ['Phone, WhatsApp, agents and walk-ins'],
     feedsInto: ['Quote Builder', 'Lost-quote report'],
@@ -359,11 +365,12 @@ export const PAGE_HELP: Record<ViewId, PageHelp> = {
     who: 'Fleet manager (administrator or staff).',
     steps: [
       'Use the search box to find a vehicle, driver or vendor by number, name, phone, licence or feature.',
+      'Maintenance, repairs, tyres and other vehicle bills: Fleet & Drivers → Compliance Calendar → “Add maintenance / repair cost”. The “Maintenance & costs” tab lists them with a total; search a vehicle to see its cost.',
       'Vehicles and vendors are Permanent or On call. Use the All / Permanent / On call switch next to the search box.',
       'Add vehicles with registration, type, seats, fuel (including CNG + Petrol), features (AC / Non-AC, push-back seats, mic, Bluetooth, extra seats…), ownership and document expiry dates, including GPS and speed governor. On-call vehicles skip EMI and service details. A registration number already in the fleet is refused.',
       'Open a saved vehicle to add photos for sales. Photos are made smaller automatically; download them or share them from a phone (WhatsApp etc.).',
       'KM gap warning (default 15 km): the ledger flags a day whose opening km is more than this far from the previous day’s closing km, so missing or private runs are noticed. Change it per vehicle.',
-      'Onboard drivers with licence, ID and police clearance, as many phone numbers as needed, and an emergency contact (name, relationship, phone). Give them a vehicle (assigned vehicle for permanent drivers, owned or hired, or vehicle driving for temporary and vendor drivers) and pay (monthly salary or day rate).',
+      'Onboard drivers with licence, ID and police clearance, as many phone numbers as needed, and an emergency contact (name, relationship, phone). Give them a vehicle (assigned vehicle for permanent drivers, owned or hired, or vehicle driving for temporary and vendor drivers) and pay (monthly salary, or day rate and a waiting bata for days they come in and get no trip).',
       'Permanent drivers can be paid “minimum salary or % of customer amount, whichever is higher” (e.g. 20–25%). Temporary drivers can be paid a % of each trip with a minimum per trip. Set trip incentives and the usual rate for other work in the same form.',
       'To move a driver from temporary to permanent (or back), open the driver and pick the other type. History, documents and flags stay with the driver.',
       'Press “Documents cleared — activate” once checks are done; only Active drivers can be allocated to trips. A temporary driver can be saved before the checks; an administrator may use “Approve anyway…” with a written reason.',
@@ -371,6 +378,10 @@ export const PAGE_HELP: Record<ViewId, PageHelp> = {
       'Each driver card shows the vehicle, pay, licence expiry and whether a driver-app sign-in is set up.',
       'Add vendors who supply vehicles or drivers, with as many phone numbers as needed. Permanent vendors need contact details only. For on-call vendors record the agreed terms: one rate for the whole job, or a rate plus extras (extra km rate, toll, parking). Every term is optional.',
       'When picking a vendor for a vehicle, type a name or part of a phone number to narrow the list.',
+      'Vehicle lists lead with the model: type “Ertiga” (or the number) to pick one.',
+      'A vendor can have several areas of operation (city, state, country) and special notes. “Block this vendor” needs a reason; their vehicles and drivers then cannot be picked for new trips or bookings.',
+      'Someone who drives their own vehicle: use “Add driver-cum-owner” to create the vendor, vehicle and driver together. Then open the driver to check documents.',
+      'A driver’s emergency contact can have two mobile numbers.',
     ],
     feedsFrom: ['Vendor agreements'],
     feedsInto: ['Ledger', 'Bookings', 'Driver app (vehicle shown)', 'Compliance calendar', 'Staff & attendance', 'Fuel expenses'],
@@ -399,7 +410,7 @@ export const PAGE_HELP: Record<ViewId, PageHelp> = {
       'Daily: pick the date, press “Fill from ledger” to pre-mark drivers who worked, then correct and save.',
       'Register: check the month grid for gaps.',
       'Advances: record money paid ahead of salary.',
-      'Daily: enter guest activity commission and any extra pay for other work (washing, errands, standby) for each driver.',
+      'Daily: enter any incentive (e.g. guest activity commission) and extra work (washing, errands) for each driver, each with what it was for and the amount. Mark “Waiting (no trip)” for a driver who came in and got no duty.',
       'Settlement: review pay, incentives, commission, other work and deductions per driver, then press “Settle month”. Permanent drivers on percentage pay get the minimum salary or their share of what customers paid, whichever is higher. Temporary drivers on percentage pay get their share of each booking (with the minimum per trip).',
     ],
     feedsFrom: ['Daily Trip Ledger', 'Driver pay settings'],

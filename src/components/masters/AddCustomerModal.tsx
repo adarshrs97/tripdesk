@@ -27,7 +27,10 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
   const [customerType, setCustomerType] = useState<Customer['customerType']>(customer?.customerType || 'corporate');
   const [billingAddress, setBillingAddress] = useState(customer?.billingAddress || '');
   const [city, setCity] = useState(customer?.city || 'Trivandrum');
-  const state = customer?.state || 'Kerala';
+  const [state, setState] = useState(customer?.state || 'Kerala');
+  const [country, setCountry] = useState(customer?.country || 'India');
+  const [travelSegment, setTravelSegment] = useState(customer?.travelSegment || '');
+  const [tourInterest, setTourInterest] = useState(customer?.tourInterest || '');
   const [pincode, setPincode] = useState(customer?.pincode || '695001');
   const [pan, setPan] = useState(customer?.pan || '');
   const [gstin, setGstin] = useState(customer?.gstin || '');
@@ -67,6 +70,9 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
         billingAddress: billingAddress.trim(),
         city: city.trim(),
         state: state.trim(),
+        country: country.trim() || 'India',
+        travelSegment: ((customerType === 'individual' || customerType === 'group') && travelSegment ? travelSegment : null) as Customer['travelSegment'],
+        tourInterest: ((customerType === 'individual' || customerType === 'group') && travelSegment === 'tourist' && tourInterest ? tourInterest : null) as Customer['tourInterest'],
         pincode: pincode.trim(),
         pan: pan.trim() || null,
         gstin: gstin.trim() || null,
@@ -159,6 +165,31 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
               </select>
             </div>
 
+            {(customerType === 'individual' || customerType === 'group') && (
+              <>
+              <div>
+                <label className="block text-xs font-semibold text-ink-soft mb-1">Usual travel (optional)</label>
+                <select value={travelSegment} onChange={(e) => setTravelSegment(e.target.value as any)} className="w-full px-3 py-2 text-xs bg-paper border border-line rounded-xl text-ink focus:outline-none focus:border-brand">
+                  <option value="">Not set</option>
+                  <option value="transfer">Transfer (simple taxi)</option>
+                  <option value="tourist">Tourist</option>
+                </select>
+              </div>
+
+              {travelSegment === 'tourist' && (
+                <div>
+                  <label className="block text-xs font-semibold text-ink-soft mb-1">Tourist interest</label>
+                  <select value={tourInterest} onChange={(e) => setTourInterest(e.target.value as any)} className="w-full px-3 py-2 text-xs bg-paper border border-line rounded-xl text-ink focus:outline-none focus:border-brand">
+                    <option value="">Not set</option>
+                    <option value="temples">Temples</option>
+                    <option value="sightseeing">Sightseeing</option>
+                    <option value="both">Both</option>
+                  </select>
+                </div>
+              )}
+              </>
+            )}
+
             <div>
               <label className="block text-xs font-semibold text-ink-soft mb-1">
                 {lang === 'ml' ? 'പേയ്‌മെന്റ് കാലാവധി (ദിവസങ്ങൾ)' : 'Payment Credit Terms (Days)'}
@@ -195,6 +226,16 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
                 onChange={(e) => setCity(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-paper border border-line rounded-xl text-ink focus:outline-none focus:border-brand"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink-soft mb-1">{lang === 'ml' ? 'സംസ്ഥാനം' : 'State'}</label>
+              <input type="text" value={state} onChange={(e) => setState(e.target.value)} className="w-full px-3 py-2 text-xs bg-paper border border-line rounded-xl text-ink focus:outline-none focus:border-brand" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-ink-soft mb-1">{lang === 'ml' ? 'രാജ്യം' : 'Country'}</label>
+              <input type="text" value={country} onChange={(e) => setCountry(e.target.value)} className="w-full px-3 py-2 text-xs bg-paper border border-line rounded-xl text-ink focus:outline-none focus:border-brand" />
             </div>
 
             <div>

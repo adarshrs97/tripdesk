@@ -24,6 +24,26 @@ export interface VehicleServiceLogInput {
   notes?: string;
 }
 
+export const SERVICE_LOG_LABELS = {
+  periodic: 'Periodic full service',
+  oil_change: 'Engine oil & filter',
+  brake_pad: 'Brake pads / liners',
+  tyres: 'Tyres',
+  accidental: 'Accident / body work',
+  general: 'Repairs & other costs',
+} as const;
+
+export interface ServiceLog {
+  id: string;
+  vehicleId: string;
+  serviceDate: string;
+  odometer: number;
+  serviceType: keyof typeof SERVICE_LOG_LABELS;
+  workshopName: string;
+  amount: number;
+  notes: string;
+}
+
 export class ComplianceService {
   private static localSettings: ComplianceSettings = { ...DEFAULT_COMPLIANCE_SETTINGS };
   private static localServiceLogs: any[] = [];
@@ -180,6 +200,23 @@ export class ComplianceService {
     };
   }
 
+  /** Every maintenance bill entered, newest first. */
+  public static async getServiceLogs(): Promise<ServiceLog[]> {
+    if (!isSupabaseConfigured) return [];
+    const { data, error } = await supabase.from('vehicle_service_logs').select('*').order('service_date', { ascending: false });
+    if (error) throw new Error(error.message);
+    return (data || []).map((r: any) => ({
+      id: r.id,
+      vehicleId: r.vehicle_id,
+      serviceDate: r.service_date,
+      odometer: r.odometer_reading,
+      serviceType: r.service_type,
+      workshopName: r.workshop_name,
+      amount: Number(r.bill_amount || 0),
+      notes: r.notes || '',
+    }));
+  }
+
   /**
    * Logs a vehicle service / maintenance event and recalibrates next service due
    */
@@ -199,29 +236,32 @@ export class ComplianceService {
 
     if (isSupabaseConfigured) {
       try {
-        await supabase.from('vehicle_service_logs').insert(record);
+        const { error } = await supabase.from('vehicle_service_logs').insert(record);
+        if (error) throw new Error(error.message);
 
         // Fetch vehicle service interval if set
         const { data: vData } = await supabase
           .from('vehicles')
-          .select('service_interval_km')
+          .select('service_interval_km, current_odometer')
           .eq('id', input.vehicleId)
           .single();
         const interval = vData?.service_interval_km || 10000;
 
-        // Update vehicle odometer and service due
-        await supabase
-          .from('vehicles')
-          .update({
-            last_service_odometer: input.odometerReading,
-            last_service_date: input.serviceDate,
-            current_odometer: input.odometerReading,
-            next_service_due_km: input.odometerReading + interval,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', input.vehicleId);
-      } catch (err) {
-        console.warn('Failed saving service log to Supabase:', err);
+        // Update vehicle odometer and service due. An old bill entered late must not wind them back.
+        if (input.odometerReading >= Number((vData as any)?.current_odometer || 0)) {
+          await supabase
+            .from('vehicles')
+            .update({
+              last_service_odometer: input.odometerReading,
+              last_service_date: input.serviceDate,
+              current_odometer: input.odometerReading,
+              next_service_due_km: input.odometerReading + interval,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', input.vehicleId);
+        }
+      } catch (err: any) {
+        throw new Error(`The service record was not saved: ${err.message}`);
       }
     }
 

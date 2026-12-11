@@ -6,11 +6,12 @@ import { FlagsService } from '../../services/flagsService';
 import { InternalFlag } from '../../engine/flags';
 import { EntityFlagBadge } from '../flags/EntityFlagBadge';
 import { PhoneListInput } from '../common/PhoneListInput';
+import { VehiclePicker } from '../common/VehiclePicker';
 
 /**
  * Add / edit a driver (requirements 4.2a Permanent & Temporary, 4.2b Vendor-supplied).
  *  - Every driver starts "Pending verification" and can only be assigned once documents are cleared.
- *  - Temporary: licence + ID mandatory, police clearance may be "Pending — under review"; validity window auto-expires.
+ *  - Temporary: licence + ID mandatory, police clearance may be "Pending — under review". No validity dates: registered drivers are given duties as they come.
  *  - Vendor-supplied: same documents; a returning driver is matched by phone so documents and flags carry forward.
  */
 interface Props {
@@ -45,8 +46,6 @@ const empty = (): Partial<Driver> => ({
   verificationStatus: 'pending_verification',
   licenseVerified: false,
   idProofVerified: false,
-  validFrom: localToday(),
-  validTo: '',
   vendorId: '',
   currentVehicleId: '',
   assignedVehicleId: '',
@@ -110,7 +109,6 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
     setError(null);
     if (!form.name?.trim()) return setError('Name is required.');
     if (!form.phone?.trim()) return setError('Phone is required.');
-    if (type === 'temporary' && !form.validTo) return setError('Set the validity end date for a temporary driver (days, or the date of the one trip).');
     if (type === 'vendor_supplied' && !form.vendorId) return setError('Pick the vendor this driver belongs to.');
     if (override !== undefined) {
       if (!isAdmin) return setError('Only an administrator can approve a driver without cleared documents.');
@@ -152,6 +150,7 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
       altPhone2: phones[1] || null,
       extraPhones: phones.slice(2),
       driverType: type,
+      ownerDriver: type === 'vendor_supplied' && Boolean(form.ownerDriver),
       languages: languagesText
         .split(',')
         .map((l) => l.trim())
@@ -170,8 +169,9 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
       payMode: form.payMode === 'percent' ? 'percent' : 'fixed',
       licenseExpiry: form.licenseExpiry || null,
       policeClearanceDate: form.policeClearanceDate || null,
-      validFrom: type === 'temporary' ? form.validFrom || today : null,
-      validTo: type === 'temporary' ? form.validTo || null : null,
+      // Validity windows are no longer used; clear any old one
+      validFrom: null,
+      validTo: null,
       vendorId: type === 'vendor_supplied' ? form.vendorId || null : null,
       assignedVehicleId: type === 'permanent' ? form.assignedVehicleId || null : null,
       currentVehicleId: type === 'permanent' ? form.assignedVehicleId || null : form.currentVehicleId || null,
@@ -218,7 +218,7 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
           <div role="status" className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900">
             Changing {driver!.name} from <strong>{driver!.driverType.replace('_', '-')}</strong> to <strong>{type.replace('_', '-')}</strong>. History, documents and flags stay with the driver.
             {type === 'permanent' && ' Set the assigned vehicle and monthly salary below. A permanent driver needs police clearance cleared to stay Active.'}
-            {type === 'temporary' && ' Set the validity dates and day rate below.'}
+            {type === 'temporary' && ' Set the day rate below.'}
             {type === 'vendor_supplied' && ' Pick the vendor below.'}
           </div>
         )}
@@ -276,6 +276,10 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
               <label className={label}>Phone</label>
               <input value={form.emergencyContactPhone || ''} inputMode="tel" onChange={(e) => set({ emergencyContactPhone: e.target.value })} className={`${input} font-mono`} />
             </div>
+            <div className="md:col-start-3">
+              <label className={label}>Second phone</label>
+              <input value={form.emergencyContactPhone2 || ''} inputMode="tel" onChange={(e) => set({ emergencyContactPhone2: e.target.value })} className={`${input} font-mono`} />
+            </div>
           </div>
         </fieldset>
 
@@ -293,20 +297,6 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
           </div>
         )}
 
-        {type === 'temporary' && (
-          <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-amber-50 border border-amber-200">
-            <div>
-              <label className={label}>Valid from</label>
-              <input type="date" value={form.validFrom || ''} onChange={(e) => set({ validFrom: e.target.value })} className={`${input} font-mono`} />
-            </div>
-            <div>
-              <label className={label}>Valid to (auto-expires) *</label>
-              <input type="date" value={form.validTo || ''} onChange={(e) => set({ validTo: e.target.value })} className={`${input} font-mono`} />
-            </div>
-            <p className="col-span-2 text-[11px] text-amber-900">Paid per day worked and settled per assignment. Expense anomaly checks apply without exception.</p>
-          </div>
-        )}
-
         {type === 'vendor_supplied' && (
           <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-paper border border-line">
             <div>
@@ -314,7 +304,7 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
               <select value={form.vendorId || ''} onChange={(e) => set({ vendorId: e.target.value })} className={input}>
                 <option value="">— pick vendor —</option>
                 {vendors
-                  .filter((v) => v.vendorType === 'vehicle')
+                  .filter((v) => v.vendorType === 'vehicle' && (!v.isBlocked || v.id === form.vendorId))
                   .map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
@@ -325,14 +315,14 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
             </div>
             <div>
               <label className={label}>Vehicle currently driving</label>
-              <select value={form.currentVehicleId || ''} onChange={(e) => set({ currentVehicleId: e.target.value })} className={input}>
-                <option value="">—</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.displayRegNo} {v.makeModel ? `· ${v.makeModel}` : ''}
-                  </option>
-                ))}
-              </select>
+              <VehiclePicker
+                vehicles={vehicles}
+                value={form.currentVehicleId}
+                onChange={(v) => set({ currentVehicleId: v })}
+                emptyLabel="—"
+                note={(v) => (v.engagement === 'on_call' ? 'on call' : v.ownership !== 'owned' ? v.ownership : '')}
+                className={input}
+              />
             </div>
           </div>
         )}
@@ -342,19 +332,23 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
             {type === 'temporary' && (
               <div>
                 <label className={label}>Vehicle driving</label>
-                <select value={form.currentVehicleId || ''} onChange={(e) => set({ currentVehicleId: e.target.value })} className={input}>
-                  <option value="">—</option>
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.displayRegNo} {v.makeModel ? `· ${v.makeModel}` : ''}
-                    </option>
-                  ))}
-                </select>
+                <VehiclePicker
+                vehicles={vehicles}
+                value={form.currentVehicleId}
+                onChange={(v) => set({ currentVehicleId: v })}
+                emptyLabel="—"
+                note={(v) => (v.engagement === 'on_call' ? 'on call' : v.ownership !== 'owned' ? v.ownership : '')}
+                className={input}
+              />
               </div>
             )}
             <div>
               <label className={label}>Day rate ₹ (paid per day worked)</label>
               <input type="number" min={0} value={form.dayRate ?? ''} onChange={(e) => set({ dayRate: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
+            </div>
+            <div className={type === 'temporary' ? 'col-start-2' : ''}>
+              <label className={label}>Waiting bata ₹ (came in, no trip)</label>
+              <input type="number" min={0} value={form.dailyBataRate ?? ''} onChange={(e) => set({ dailyBataRate: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
             </div>
           </div>
         )}
@@ -363,17 +357,14 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={label}>Assigned vehicle</label>
-              <select value={form.assignedVehicleId || ''} onChange={(e) => set({ assignedVehicleId: e.target.value })} className={input}>
-                <option value="">Unassigned pool</option>
-                {vehicles
-                  .filter((v) => v.isActive || v.id === form.assignedVehicleId)
-                  .map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.displayRegNo} {v.makeModel ? `· ${v.makeModel}` : ''}
-                      {v.engagement === 'on_call' ? ' (on call)' : v.ownership !== 'owned' ? ` (${v.ownership})` : ''}
-                    </option>
-                  ))}
-              </select>
+              <VehiclePicker
+                vehicles={vehicles.filter((v) => v.isActive || v.id === form.assignedVehicleId)}
+                value={form.assignedVehicleId}
+                onChange={(v) => set({ assignedVehicleId: v })}
+                emptyLabel="Unassigned pool"
+                note={(v) => (v.engagement === 'on_call' ? 'on call' : v.ownership !== 'owned' ? v.ownership : '')}
+                className={input}
+              />
             </div>
             <div>
               <label className={label}>{form.payMode === 'percent' ? 'Minimum monthly salary ₹' : 'Monthly salary ₹'}</label>
@@ -446,7 +437,7 @@ export const DriverOnboardingModal: React.FC<Props> = ({ driver, vehicles, vendo
               <input type="number" min={0} value={form.otherWorkRate ?? ''} onChange={(e) => set({ otherWorkRate: e.target.value ? Number(e.target.value) : null })} className={`${input} font-mono`} />
             </div>
           </div>
-          <p className="text-[11px] text-ink-faint">Per-trip incentives are counted from Staff &amp; Attendance. Guest activity commission and other work are entered there day by day and added to the month's pay.</p>
+          <p className="text-[11px] text-ink-faint">Per-trip incentives are counted from Staff &amp; Attendance. Incentives and extra work for a particular day are entered there with what they were for, and added to the month's pay.</p>
         </fieldset>
 
         <fieldset className="border border-line rounded-xl p-4 space-y-3">

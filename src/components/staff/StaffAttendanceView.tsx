@@ -101,6 +101,8 @@ export const StaffAttendanceView: React.FC = () => {
   const saveDay = async () => {
     const rows = Object.values(day).filter((r): r is AttendanceRecord => Boolean(r));
     if (rows.length === 0) return flash(false, 'Mark at least one driver first.');
+    const vague = rows.find((r) => (r.commission > 0 && !r.commissionNote?.trim()) || ((r.otherWork || 0) > 0 && !r.otherWorkNote?.trim()));
+    if (vague) return flash(false, `Write what the amount was for (${drivers.find((d) => d.id === vague.driverId)?.name || 'driver'}).`);
     setBusy(true);
     try {
       await StaffService.saveAttendance(rows);
@@ -124,7 +126,7 @@ export const StaffAttendanceView: React.FC = () => {
     () =>
       active.map((d) =>
         calculateDriverSalary(
-          { id: d.id, name: d.name, driverType: d.driverType, monthlySalary: d.monthlySalary, dayRate: d.dayRate, incentiveRates: d.incentiveRates, payMode: d.payMode, payPercent: d.payPercent, payMinAmount: d.payMinAmount },
+          { id: d.id, name: d.name, driverType: d.driverType, monthlySalary: d.monthlySalary, dayRate: d.dayRate, dailyBataRate: d.dailyBataRate, incentiveRates: d.incentiveRates, payMode: d.payMode, payPercent: d.payPercent, payMinAmount: d.payMinAmount },
           month,
           monthRows,
           advances,
@@ -207,7 +209,7 @@ export const StaffAttendanceView: React.FC = () => {
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-xs min-w-[860px]">
+            <table className="w-full text-xs min-w-[1080px]">
               <thead className="bg-gray-100 text-gray-900">
                 <tr>
                   <th className="text-left px-2 py-2">Driver</th>
@@ -216,8 +218,8 @@ export const StaffAttendanceView: React.FC = () => {
                   <th className="px-2 py-2">Transfer</th>
                   <th className="px-2 py-2">Night</th>
                   <th className="px-2 py-2">Normal</th>
-                  <th className="px-2 py-2">Guest activity / commission ₹</th>
-                  <th className="px-2 py-2">Other work ₹</th>
+                  <th className="text-left px-2 py-2">Incentive: what for / ₹</th>
+                  <th className="text-left px-2 py-2">Extra work: what for / ₹</th>
                   <th className="text-left px-2 py-2">Notes</th>
                 </tr>
               </thead>
@@ -258,29 +260,35 @@ export const StaffAttendanceView: React.FC = () => {
                           />
                         </td>
                       ))}
-                      <td className="px-2 py-1.5 text-center">
-                        <input
-                          type="number"
-                          min={0}
-                          aria-label={`Commission for ${d.name}`}
-                          disabled={!r}
-                          value={r?.commission ?? 0}
-                          onChange={(e) => setDriverDay(d.id, { commission: Math.max(0, Number(e.target.value)) })}
-                          className={`${input} w-24 text-right disabled:bg-gray-100`}
-                        />
-                      </td>
-                      <td className="px-2 py-1.5 text-center">
-                        <input
-                          type="number"
-                          min={0}
-                          aria-label={`Other work pay for ${d.name}`}
-                          title="Extra pay for other work that day (washing, errands, standby…)"
-                          disabled={!r}
-                          value={r?.otherWork ?? 0}
-                          onChange={(e) => setDriverDay(d.id, { otherWork: Math.max(0, Number(e.target.value)) })}
-                          className={`${input} w-24 text-right disabled:bg-gray-100`}
-                        />
-                      </td>
+                      {(
+                        [
+                          ['Incentive', 'commissionNote', 'commission', 'e.g. guest boat ride'],
+                          ['Extra work', 'otherWorkNote', 'otherWork', 'e.g. car wash'],
+                        ] as const
+                      ).map(([what, noteKey, amountKey, hint]) => (
+                        <td key={what} className="px-2 py-1.5">
+                          <div className="flex gap-1">
+                            <input
+                              aria-label={`${what} description for ${d.name}`}
+                              placeholder={hint}
+                              disabled={!r}
+                              value={r?.[noteKey] || ''}
+                              onChange={(e) => setDriverDay(d.id, { [noteKey]: e.target.value })}
+                              className={`${input} w-32 disabled:bg-gray-100`}
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              aria-label={`${what} amount for ${d.name}`}
+                              placeholder="₹"
+                              disabled={!r}
+                              value={r?.[amountKey] || ''}
+                              onChange={(e) => setDriverDay(d.id, { [amountKey]: Math.max(0, Number(e.target.value)) })}
+                              className={`${input} w-20 text-right disabled:bg-gray-100`}
+                            />
+                          </div>
+                        </td>
+                      ))}
                       <td className="px-2 py-1.5">
                         <input
                           aria-label={`Notes for ${d.name}`}
@@ -469,6 +477,18 @@ export const StaffAttendanceView: React.FC = () => {
                         className={`${input} w-full mt-1`}
                       />
                     </label>
+                    {!permanent && (
+                      <label className="font-semibold">
+                        Waiting bata ₹
+                        <input
+                          type="number"
+                          min={0}
+                          defaultValue={d.dailyBataRate ?? ''}
+                          onBlur={(e) => savePay(d, { dailyBataRate: e.target.value ? Number(e.target.value) : null })}
+                          className={`${input} w-full mt-1`}
+                        />
+                      </label>
+                    )}
                     {(['office', 'transfer', 'night', 'normal'] as const).map((k) => (
                       <label key={k} className="font-semibold capitalize">
                         {k} trip ₹
@@ -501,16 +521,33 @@ export const StaffAttendanceView: React.FC = () => {
                     </span>
                     <span className="font-mono">{inr(s.incentives.total)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Guest activity incentive / commission</span>
-                    <span className="font-mono">{inr(s.commission)}</span>
-                  </div>
-                  {s.otherWork > 0 && (
+                  {s.waitingBata > 0 && (
                     <div className="flex justify-between">
-                      <span>Other work</span>
-                      <span className="font-mono">{inr(s.otherWork)}</span>
+                      <span>Waiting bata ({s.waitingDays} day(s))</span>
+                      <span className="font-mono">{inr(s.waitingBata)}</span>
                     </div>
                   )}
+                  {(
+                    [
+                      ['Incentive', s.commission, s.incentiveItems],
+                      ['Extra work', s.otherWork, s.extraWorkItems],
+                    ] as const
+                  ).map(([what, total, items]) => (
+                    <div key={what}>
+                      <div className="flex justify-between">
+                        <span>{what}</span>
+                        <span className="font-mono">{inr(total)}</span>
+                      </div>
+                      {items.map((it) => (
+                        <div key={it.date} className="flex justify-between pl-3 text-[11px] text-gray-700">
+                          <span>
+                            {it.date.slice(8)}/{it.date.slice(5, 7)} · {it.note || 'no description'}
+                          </span>
+                          <span className="font-mono">{inr(it.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
                   <div className="flex justify-between border-t border-gray-300 pt-1 font-semibold">
                     <span>Gross</span>
                     <span className="font-mono">{inr(s.gross)}</span>

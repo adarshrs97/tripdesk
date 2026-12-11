@@ -26,7 +26,22 @@ export interface Customer {
   isNotGoodCustomer?: boolean;
   /** More phone numbers besides the main one. */
   extraPhones?: string[];
+  country?: string | null;
+  /** Optional tag: mostly sightseeing / pilgrimage tours, or plain taxi transfers. */
+  travelSegment?: 'tourist' | 'transfer' | null;
+  tourInterest?: 'temples' | 'sightseeing' | 'both' | null;
 }
+
+export const TRAVEL_SEGMENT_LABELS = { tourist: 'Tourist', transfer: 'Transfer (taxi)' } as const;
+export const TOUR_INTEREST_LABELS = { temples: 'Temples', sightseeing: 'Sightseeing', both: 'Temples & sightseeing' } as const;
+
+/** A place a vendor works in. */
+export interface OperatingArea {
+  city?: string;
+  state?: string;
+  country?: string;
+}
+export const areaText = (a: OperatingArea) => [a.city, a.state, a.country].filter(Boolean).join(', ');
 
 export interface Vehicle {
   id: string;
@@ -111,6 +126,9 @@ export interface Driver {
   emergencyContactName?: string | null;
   emergencyContactRelation?: string | null;
   emergencyContactPhone?: string | null;
+  emergencyContactPhone2?: string | null;
+  /** Drives their own vehicle: this driver, that vehicle and the vendor are one person. */
+  ownerDriver?: boolean;
   /** More phone numbers besides the main one. */
   extraPhones?: string[];
   /** 'fixed' = salary / day rate; 'percent' = a share of each trip's amount with a minimum per trip. */
@@ -151,6 +169,13 @@ export interface Vendor {
   otherExtras?: string | null;
   /** More phone numbers besides the main one. */
   extraPhones?: string[];
+  operatingAreas?: OperatingArea[];
+  notes?: string | null;
+  /** Not to be used; a reason is required. */
+  isBlocked?: boolean;
+  blockReason?: string | null;
+  blockedBy?: string | null;
+  blockedAt?: string | null;
   isActive: boolean;
 }
 
@@ -244,9 +269,9 @@ export const normalisePhone = (phone?: string | null): string => (phone || '').r
 
 /**
  * Whether a driver may be assigned to a trip today (4.2a / 4.2b):
- * documents must be cleared ("Active"), and temporary drivers auto-expire after their validity window.
+ * the driver must be active with documents cleared ("Active"). There is no validity window.
  */
-export function driverAssignability(d: Driver, onDate: string = new Date().toISOString().slice(0, 10)): {
+export function driverAssignability(d: Driver): {
   assignable: boolean;
   reason?: string;
   needsCloserReview: boolean;
@@ -257,9 +282,6 @@ export function driverAssignability(d: Driver, onDate: string = new Date().toISO
   }
   if (d.verificationStatus === 'pending_verification') {
     return { assignable: false, reason: 'Pending verification - documents not yet cleared', needsCloserReview };
-  }
-  if (d.driverType === 'temporary' && d.validTo && onDate > d.validTo) {
-    return { assignable: false, reason: `Temporary validity ended on ${d.validTo} - renew to reassign`, needsCloserReview };
   }
   return { assignable: true, needsCloserReview };
 }
@@ -640,6 +662,9 @@ export function mapCustomerRow(d: any): Customer {
     position: d.position ?? null,
     isNotGoodCustomer: Boolean(d.is_not_good_customer),
     extraPhones: Array.isArray(d.extra_phones) ? d.extra_phones : [],
+    country: d.country ?? 'India',
+    travelSegment: d.travel_segment ?? null,
+    tourInterest: d.tour_interest ?? null,
   };
 }
 
@@ -714,6 +739,8 @@ export function mapDriverRow(d: any): Driver {
     emergencyContactName: d.emergency_contact_name ?? null,
     emergencyContactRelation: d.emergency_contact_relation ?? null,
     emergencyContactPhone: d.emergency_contact_phone ?? null,
+    emergencyContactPhone2: d.emergency_contact_phone_2 ?? null,
+    ownerDriver: Boolean(d.owner_driver),
     extraPhones: Array.isArray(d.extra_phones) ? d.extra_phones : [],
   };
 }
@@ -760,6 +787,8 @@ function driverToRow(d: Driver): Record<string, any> {
     emergency_contact_name: d.emergencyContactName || null,
     emergency_contact_relation: d.emergencyContactRelation || null,
     emergency_contact_phone: d.emergencyContactPhone || null,
+    emergency_contact_phone_2: d.emergencyContactPhone2 || null,
+    owner_driver: Boolean(d.ownerDriver),
     extra_phones: cleanPhones(d.extraPhones, d.phone),
   };
 }
@@ -850,6 +879,12 @@ export function mapVendorRow(d: any): Vendor {
     parkingExtra: Boolean(d.parking_extra),
     otherExtras: d.other_extras ?? null,
     extraPhones: Array.isArray(d.extra_phones) ? d.extra_phones : [],
+    operatingAreas: Array.isArray(d.operating_areas) ? d.operating_areas : [],
+    notes: d.notes ?? null,
+    isBlocked: Boolean(d.is_blocked),
+    blockReason: d.block_reason ?? null,
+    blockedBy: d.blocked_by ?? null,
+    blockedAt: d.blocked_at ?? null,
     isActive: d.is_active !== false,
   };
 }
@@ -986,6 +1021,9 @@ export const MastersService = {
       entityType: customer.entityType || null,
       position: customer.position || null,
       extraPhones: cleanPhones(customer.extraPhones, customer.phone),
+      country: customer.country || 'India',
+      travelSegment: customer.travelSegment || null,
+      tourInterest: customer.travelSegment === 'tourist' ? customer.tourInterest || null : null,
     };
     // Supplier ids made in the browser (e.g. "supplier-123") are not database ids; leave them out.
     if (newCustomer.defaultSupplierId && !UUID_RE.test(newCustomer.defaultSupplierId)) newCustomer.defaultSupplierId = null;
@@ -1013,6 +1051,9 @@ export const MastersService = {
             entity_type: newCustomer.entityType,
             position: newCustomer.position,
             extra_phones: newCustomer.extraPhones || [],
+            country: newCustomer.country,
+            travel_segment: newCustomer.travelSegment,
+            tour_interest: newCustomer.tourInterest,
           })
           .select()
           .single();
@@ -1037,6 +1078,7 @@ export const MastersService = {
       ['state', 'state'], ['pincode', 'pincode'], ['pan', 'pan'], ['gstin', 'gstin'], ['contactPerson', 'contact_person'],
       ['phone', 'phone'], ['email', 'email'], ['paymentTermsDays', 'payment_terms_days'], ['defaultSupplierId', 'default_supplier_id'],
       ['entityType', 'entity_type'], ['position', 'position'],
+      ['country', 'country'], ['travelSegment', 'travel_segment'], ['tourInterest', 'tour_interest'],
     ];
     for (const [k, col] of map) if (k in patch) row[col] = (patch as any)[k] === '' ? null : (patch as any)[k];
     if (row.default_supplier_id && !UUID_RE.test(row.default_supplier_id)) row.default_supplier_id = null;
@@ -1247,6 +1289,12 @@ export const MastersService = {
             no_km_limit: Boolean(vendor.noKmLimit),
             additional_km_rate: vendor.additionalKmRate ?? null,
             maintenance_terms: vendor.maintenanceTerms || null,
+            operating_areas: (vendor.operatingAreas || []).filter((a) => areaText(a).trim()),
+            notes: vendor.notes?.trim() || null,
+            is_blocked: Boolean(vendor.isBlocked),
+            block_reason: vendor.isBlocked ? vendor.blockReason?.trim() || null : null,
+            blocked_by: vendor.isBlocked ? vendor.blockedBy || null : null,
+            blocked_at: vendor.isBlocked ? vendor.blockedAt || null : null,
             is_active: vendor.isActive,
           })
           .select()

@@ -125,10 +125,8 @@ describe('TripDesk alignment with the reference samples', () => {
       expect(driverAssignability(base).assignable).toBe(true);
     });
 
-    it('auto-expires temporary drivers after their validity window', () => {
-      const temp: Driver = { ...base, driverType: 'temporary', validTo: '2026-08-10' };
-      expect(driverAssignability(temp, '2026-08-10').assignable).toBe(true);
-      expect(driverAssignability(temp, '2026-08-11').assignable).toBe(false);
+    it('has no validity window: a temporary driver stays assignable (client change, Dec 2026)', () => {
+      expect(driverAssignability({ ...base, driverType: 'temporary', validTo: '2026-08-10' }).assignable).toBe(true);
     });
 
     it('flags trips for closer review while police clearance is pending', () => {

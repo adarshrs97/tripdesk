@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Customer, Contract, MastersService } from '../../services/mastersService';
+import { Customer, Contract, MastersService, TRAVEL_SEGMENT_LABELS, TOUR_INTEREST_LABELS } from '../../services/mastersService';
 import { FlagsService } from '../../services/flagsService';
 import { InternalFlag } from '../../engine/flags';
 import { EntityFlagBadge } from '../flags/EntityFlagBadge';
@@ -33,7 +33,8 @@ export const CustomersView: React.FC = () => {
   const visibleCustomers = !q
     ? customers
     : customers.filter((c) =>
-        [c.name, c.phone, ...(c.extraPhones || []), c.email, c.gstin, c.pan, c.contactPerson, c.city, c.customerType]
+        [c.name, c.phone, ...(c.extraPhones || []), c.email, c.gstin, c.pan, c.contactPerson, c.city, c.state, c.country, c.customerType,
+          c.travelSegment && TRAVEL_SEGMENT_LABELS[c.travelSegment], c.tourInterest && TOUR_INTEREST_LABELS[c.tourInterest]]
           .some((v) => String(v || '').toLowerCase().includes(q) || (q.replace(/\D/g, '').length >= 4 && String(v || '').replace(/\D/g, '').includes(q.replace(/\D/g, ''))))
       );
 
@@ -193,9 +194,15 @@ export const CustomersView: React.FC = () => {
                         <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase tracking-wider bg-paper border border-line text-ink-soft">
                           {cust.customerType}
                         </span>
+                        {cust.travelSegment && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-brand-tint text-brand">
+                            {TRAVEL_SEGMENT_LABELS[cust.travelSegment]}
+                            {cust.tourInterest ? ` · ${TOUR_INTEREST_LABELS[cust.tourInterest]}` : ''}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-ink-soft mt-1">
-                        {cust.billingAddress}, {cust.city}
+                        {[cust.billingAddress, cust.city, cust.state, cust.country !== 'India' ? cust.country : ''].filter(Boolean).join(', ')}
                       </p>
                     </div>
                     <span className="flex flex-col items-end gap-1">

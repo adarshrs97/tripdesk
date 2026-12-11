@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { Vendor, MastersService } from '../../services/mastersService';
+import { Vendor, MastersService, OperatingArea } from '../../services/mastersService';
+import { useAuth } from '../../context/AuthContext';
 import { PhoneListInput } from '../common/PhoneListInput';
 
 /**
@@ -25,6 +26,9 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<Vendor>) => setF((x) => ({ ...x, ...p }));
+  const { currentUser } = useAuth();
+  const areas: OperatingArea[] = f.operatingAreas?.length ? f.operatingAreas : [{ country: 'India' }];
+  const setArea = (i: number, p: OperatingArea) => set({ operatingAreas: areas.map((a, j) => (j === i ? { ...a, ...p } : a)) });
   const onCall = f.engagement === 'on_call';
   const plusExtras = f.onCallRateMode === 'rate_plus_extras';
 
@@ -37,6 +41,7 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
   const save = async () => {
     setError(null);
     if (!f.name?.trim()) return setError('Vendor name is required.');
+    if (f.isBlocked && !f.blockReason?.trim()) return setError('Write why this vendor is blocked.');
     const name = f.name.trim().toLowerCase();
     const dup = vendors.find((x) => x.id !== f.id && x.name.trim().toLowerCase() === name);
     if (dup && !window.confirm(`A vendor called "${dup.name}" already exists. Save another one anyway?`)) return;
@@ -46,6 +51,9 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
         ...(f as Vendor),
         name: f.name.trim(),
         onCallRateMode: onCall ? f.onCallRateMode || 'lump_sum' : null,
+        // A country on its own (the pre-filled one) is not an area
+        operatingAreas: areas.filter((a) => a.city?.trim() || a.state?.trim() || (a.country?.trim() && a.country.trim() !== 'India')),
+        ...(f.isBlocked && !vendor.isBlocked ? { blockedBy: currentUser?.name || currentUser?.email || '', blockedAt: new Date().toISOString() } : {}),
       });
       onSaved();
     } catch (e: any) {
@@ -132,6 +140,28 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
             </div>
           </div>
 
+          <fieldset className="border border-line rounded-xl p-4 space-y-2">
+            <legend className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-soft">Area of operation</legend>
+            {areas.map((a, i) => (
+              <div key={i} className="flex gap-1.5">
+                <input aria-label={`City ${i + 1}`} placeholder="City" value={a.city || ''} onChange={(e) => setArea(i, { city: e.target.value })} className={input} />
+                <input aria-label={`State ${i + 1}`} placeholder="State" value={a.state || ''} onChange={(e) => setArea(i, { state: e.target.value })} className={input} />
+                <input aria-label={`Country ${i + 1}`} placeholder="Country" value={a.country || ''} onChange={(e) => setArea(i, { country: e.target.value })} className={input} />
+                <button type="button" onClick={() => set({ operatingAreas: areas.filter((_, j) => j !== i) })} disabled={areas.length === 1} aria-label={`Remove area ${i + 1}`} className="px-2 border border-line rounded-lg text-ink-faint hover:text-red-700 disabled:opacity-30">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+            <button type="button" onClick={() => set({ operatingAreas: [...areas, { country: 'India' }] })} className="text-brand font-semibold text-[11px] hover:underline">
+              + Add another location
+            </button>
+          </fieldset>
+
+          <div>
+            <label className={label}>Special notes (office only)</label>
+            <textarea rows={3} value={f.notes || ''} onChange={(e) => set({ notes: e.target.value })} className={input} placeholder="e.g. Pays by month end. Good for Munnar runs." />
+          </div>
+
           {onCall && (
             <fieldset className="border border-line rounded-xl p-4 space-y-3">
               <legend className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-soft">Agreed terms</legend>
@@ -184,6 +214,18 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
           <label className="flex items-center gap-2 font-semibold text-ink">
             <input type="checkbox" checked={f.isActive !== false} onChange={(e) => set({ isActive: e.target.checked })} /> Active
           </label>
+          <div className={`rounded-xl border p-3 space-y-2 ${f.isBlocked ? 'border-red-300 bg-red-50' : 'border-line'}`}>
+            <label className="flex items-center gap-2 font-semibold text-ink">
+              <input type="checkbox" checked={Boolean(f.isBlocked)} onChange={(e) => set({ isBlocked: e.target.checked })} /> Block this vendor (their vehicles and drivers cannot be picked)
+            </label>
+            {f.isBlocked && (
+              <div>
+                <label className={label}>Why blocked *</label>
+                <textarea rows={2} value={f.blockReason || ''} onChange={(e) => set({ blockReason: e.target.value })} className={input} />
+                {f.blockedAt && <p className="text-[11px] text-ink-soft mt-1">Blocked {f.blockedAt.slice(0, 10)}{f.blockedBy ? ` by ${f.blockedBy}` : ''}</p>}
+              </div>
+            )}
+          </div>
           {error && <p role="alert" className="text-red-700 bg-red-50 border border-red-200 rounded p-2">{error}</p>}
         </div>
 

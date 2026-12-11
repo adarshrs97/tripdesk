@@ -7,6 +7,9 @@ import {
   PAYMENT_MODE_LABELS,
   TripPaymentMode,
   buildCreditInvoiceDraft,
+  findLikelyDuplicate,
+  searchTrips,
+  tripMargin,
   summariseTrips,
   tripKm,
   tripTotal,
@@ -15,6 +18,9 @@ import {
 import type { BookingInvoiceDraft } from '../../services/dispatchService';
 import { QuickInvoiceModal } from '../billing/QuickInvoiceModal';
 import { useAuth } from '../../context/AuthContext';
+import { VehiclePicker } from '../common/VehiclePicker';
+import { vehicleModel } from '../common/vehicleSearch';
+import { MoneyInput } from '../common/MoneyInput';
 
 /**
  * Daily Trips: loose / on-call trips run every day outside contracts and quotes.
@@ -44,6 +50,9 @@ const blankTrip = (date: string): DailyTrip => ({
   customerPhone: '',
   amount: 0,
   tollParking: 0,
+  parking: 0,
+  costAmount: null,
+  commissionAmount: 0,
   paymentMode: 'cash',
   collected: false,
 });
@@ -56,10 +65,17 @@ export const DailyTripsView: React.FC = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [blockedVendors, setBlockedVendors] = useState<Map<string, string>>(new Map());
   const [editing, setEditing] = useState<DailyTrip | null>(null);
   const [draft, setDraft] = useState<{ ids: string[]; invoice: BookingInvoiceDraft } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // Looking across all dates: a search, or the list of trips still to come
+  const [query, setQuery] = useState('');
+  const [upcoming, setUpcoming] = useState(false);
+  const [allTrips, setAllTrips] = useState<DailyTrip[]>([]);
+  const searching = upcoming || query.trim() !== '';
 
   const vehicleName = (id?: string | null) => vehicles.find((v) => v.id === id)?.displayRegNo || '';
   const driverName = (id?: string | null) => drivers.find((d) => d.id === id)?.name || '';
@@ -68,6 +84,7 @@ export const DailyTripsView: React.FC = () => {
     setError(null);
     try {
       const [t, c] = await Promise.all([DailyTripsService.list(date, date), DailyTripsService.unbilledCredit()]);
+      if (searching) setAllTrips(await DailyTripsService.list('2000-01-01', '2999-12-31'));
       setTrips(t);
       setCredit(c);
     } catch (e: any) {
@@ -78,7 +95,8 @@ export const DailyTripsView: React.FC = () => {
   };
 
   useEffect(() => {
-    Promise.all([MastersService.getCustomers(), MastersService.getVehicles(), MastersService.getDrivers()]).then(([c, v, d]) => {
+    Promise.all([MastersService.getCustomers(), MastersService.getVehicles(), MastersService.getDrivers(), MastersService.getVendors()]).then(([c, v, d, ven]) => {
+      setBlockedVendors(new Map(ven.filter((x) => x.isBlocked).map((x) => [x.id, x.blockReason || ''])));
       setCustomers(c.filter((x) => x.isActive));
       setVehicles(v.filter((x) => x.isActive));
       setDrivers(d.filter((x) => x.isActive));
@@ -88,7 +106,19 @@ export const DailyTripsView: React.FC = () => {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date]);
+  }, [date, searching]);
+
+  const rows = useMemo(() => {
+    if (!searching) return trips;
+    // Vehicles are searched by model as well as number
+    const vehicleText = (id?: string | null) => {
+      const v = vehicles.find((x) => x.id === id);
+      return v ? `${vehicleModel(v)} ${v.displayRegNo}` : '';
+    };
+    const found = searchTrips(allTrips, query, vehicleText, driverName);
+    return upcoming ? found.filter((t) => t.tripDate > localIso()).reverse() : found;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searching, upcoming, query, trips, allTrips, vehicles, drivers]);
 
   const day = useMemo(() => summariseTrips(trips), [trips]);
 
@@ -151,7 +181,7 @@ export const DailyTripsView: React.FC = () => {
           <h2 className="text-lg font-bold text-ink font-heading">Daily Trips</h2>
           <p className="text-ink-soft">Loose and on-call trips run each day, outside contracts and quotes. Cash and UPI are collected on the spot; credit trips are billed together later.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setDate(shiftDay(date, -1))} aria-label="Previous day" className="p-2 border border-line rounded-lg bg-white">
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -176,7 +206,28 @@ export const DailyTripsView: React.FC = () => {
         </p>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search all trips"
+          placeholder="Search all dates: customer, phone, place, vehicle, driver…"
+          className="flex-1 min-w-[16rem] px-3 py-2 border border-line rounded-lg bg-white"
+        />
+        <button onClick={() => setUpcoming(!upcoming)} aria-pressed={upcoming} className={`px-3 py-2 border rounded-lg font-semibold ${upcoming ? 'bg-brand text-white border-brand' : 'bg-white border-line'}`}>
+          Upcoming trips
+        </button>
+        {searching && (
+          <span role="status" className="text-ink-soft">
+            {rows.length} trip(s) from all dates, {inr(rows.reduce((s, t) => s + tripTotal(t), 0))}
+          </span>
+        )}
+      </div>
+
+      {!searching && (
+        <>
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
         {(
           [
             ['Trips', String(day.count), 'text-ink'],
@@ -185,6 +236,7 @@ export const DailyTripsView: React.FC = () => {
             ['UPI', inr(day.upi), 'text-sky-700'],
             ['Credit', inr(day.credit), 'text-amber-700'],
             ['Still to collect', inr(day.toCollect), day.toCollect > 0 ? 'text-red-700' : 'text-ink'],
+            ['Our margin', inr(day.margin), day.margin < 0 ? 'text-red-700' : 'text-ink'],
           ] as const
         ).map(([l, v, c]) => (
           <div key={l} className="bg-card border border-line rounded-xl p-3">
@@ -194,16 +246,26 @@ export const DailyTripsView: React.FC = () => {
         ))}
       </div>
 
+      {day.withoutCost > 0 && (
+        <p className="text-ink-soft">
+          Margin leaves out {day.withoutCost} trip(s) with no cost entered.
+        </p>
+      )}
+
+        </>
+      )}
+
       <div className="bg-card border border-line rounded-xl overflow-x-auto">
         <table className="min-w-full divide-y divide-line">
           <thead className="bg-paper text-ink-soft uppercase">
             <tr>
-              <th className="px-3 py-2 text-left">Time</th>
+              <th className="px-3 py-2 text-left">{searching ? 'Date / time' : 'Time'}</th>
               <th className="px-3 py-2 text-left">Customer</th>
               <th className="px-3 py-2 text-left">From → To</th>
               <th className="px-3 py-2 text-left">Vehicle / driver</th>
               <th className="px-3 py-2 text-right">KM</th>
               <th className="px-3 py-2 text-right">Amount</th>
+              <th className="px-3 py-2 text-right">Margin</th>
               <th className="px-3 py-2 text-left">Payment</th>
               <th className="px-3 py-2 text-right">Actions</th>
             </tr>
@@ -211,20 +273,35 @@ export const DailyTripsView: React.FC = () => {
           <tbody className="divide-y divide-line">
             {loading ? (
               <tr>
-                <td colSpan={8} className="px-3 py-6 text-center text-ink-soft">
+                <td colSpan={9} className="px-3 py-6 text-center text-ink-soft">
                   Loading…
                 </td>
               </tr>
-            ) : trips.length === 0 ? (
+            ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-ink-soft">
-                  No trips on {date}. Press “Add trip” to record one.
+                <td colSpan={9} className="px-3 py-8 text-center text-ink-soft">
+                  {searching ? 'No trips found.' : `No trips on ${date}. Press “Add trip” to record one.`}
                 </td>
               </tr>
             ) : (
-              trips.map((t) => (
+              rows.map((t) => (
                 <tr key={t.id} className="hover:bg-paper/50">
-                  <td className="px-3 py-2 font-mono whitespace-nowrap">{[t.startTime, t.endTime].filter(Boolean).join('–') || '—'}</td>
+                  <td className="px-3 py-2 font-mono whitespace-nowrap">
+                    {searching && (
+                      <button
+                        onClick={() => {
+                          setQuery('');
+                          setUpcoming(false);
+                          setDate(t.tripDate);
+                        }}
+                        title="Open this day"
+                        className="block text-brand font-semibold hover:underline"
+                      >
+                        {t.tripDate.split('-').reverse().join('/')}
+                      </button>
+                    )}
+                    {[t.startTime, t.endTime].filter(Boolean).join('–') || '—'}
+                  </td>
                   <td className="px-3 py-2">
                     <div className="font-semibold text-ink">{t.customerName}</div>
                     {t.customerPhone && <div className="font-mono text-ink-faint">{t.customerPhone}</div>}
@@ -238,6 +315,15 @@ export const DailyTripsView: React.FC = () => {
                   <td className="px-3 py-2 text-right font-mono font-semibold">
                     {inr(tripTotal(t))}
                     {t.tollParking > 0 && <div className="text-[10px] text-ink-faint font-normal">incl. toll/parking {inr(t.tollParking)}</div>}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono">
+                    {tripMargin(t) === null ? <span className="text-ink-faint">—</span> : <span className={tripMargin(t)! < 0 ? 'text-red-700 font-semibold' : 'font-semibold'}>{inr(tripMargin(t)!)}</span>}
+                    {(t.commissionAmount || 0) > 0 && (
+                      <div className="text-[10px] text-ink-faint">
+                        commission {inr(t.commissionAmount!)}
+                        {t.commissionTo ? ` to ${t.commissionTo}` : ''}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${MODE_STYLES[t.paymentMode]}`}>{PAYMENT_MODE_LABELS[t.paymentMode]}</span>
@@ -266,6 +352,7 @@ export const DailyTripsView: React.FC = () => {
         </table>
       </div>
 
+      {!searching && (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="bg-card border border-line rounded-xl p-4 space-y-2">
           <h3 className="font-bold text-ink text-sm">Cash &amp; UPI to collect on {date}</h3>
@@ -314,6 +401,7 @@ export const DailyTripsView: React.FC = () => {
           )}
         </section>
       </div>
+      )}
 
       {editing && (
         <TripForm
@@ -321,6 +409,7 @@ export const DailyTripsView: React.FC = () => {
           customers={customers}
           vehicles={vehicles}
           drivers={drivers}
+          blockedVendors={blockedVendors}
           createdBy={currentUser?.name || currentUser?.email || ''}
           onClose={() => setEditing(null)}
           onSaved={async (saved) => {
@@ -354,18 +443,24 @@ interface FormProps {
   customers: Customer[];
   vehicles: Vehicle[];
   drivers: Driver[];
+  /** vendor id → why they are blocked */
+  blockedVendors: Map<string, string>;
   createdBy: string;
   onClose: () => void;
   onSaved: (t: DailyTrip) => void;
 }
 
-const TripForm: React.FC<FormProps> = ({ trip, customers, vehicles, drivers, createdBy, onClose, onSaved }) => {
+const TripForm: React.FC<FormProps> = ({ trip, customers, vehicles, drivers, blockedVendors, createdBy, onClose, onSaved }) => {
   const [f, setF] = useState<DailyTrip>({ ...trip });
   const [custQuery, setCustQuery] = useState(trip.customerName);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const locked = Boolean(trip.invoiceId);
   const set = (p: Partial<DailyTrip>) => setF((x) => ({ ...x, ...p }));
+  const parking = f.parking || 0;
+  const toll = (f.tollParking || 0) - parking;
+  const margin = tripMargin(f);
+  const blockedWhy = (vendorId?: string | null) => (vendorId && blockedVendors.has(vendorId) ? `vendor blocked: ${blockedVendors.get(vendorId)}` : undefined);
   const numOrNull = (v: string) => (v === '' ? null : Number(v));
 
   useEffect(() => {
@@ -396,6 +491,15 @@ const TripForm: React.FC<FormProps> = ({ trip, customers, vehicles, drivers, cre
     setBusy(true);
     setError(null);
     try {
+      // Warn about a likely duplicate for a new trip, or when an edit changes what identifies it
+      const identity = (x: DailyTrip) => [x.tripDate, x.customerName, x.vehicleId, x.startTime, x.startKm, x.fromPlace, x.toPlace].join('|');
+      const unchanged = Boolean(trip.customerName) && identity(trip) === identity(t);
+      const dup = unchanged ? null : findLikelyDuplicate(t, await DailyTripsService.list(t.tripDate, t.tripDate));
+      if (dup) {
+        const o = dup.trip;
+        const what = [o.customerName, [o.fromPlace, o.toPlace].filter(Boolean).join(' → '), o.startTime, inr(tripTotal(o))].filter(Boolean).join(', ');
+        if (!window.confirm(`This may already be entered (${dup.reason}):\n\n${what}\n\nSave it as a separate trip anyway?`)) return;
+      }
       onSaved(await DailyTripsService.save(t));
     } catch (e: any) {
       setError(e.message);
@@ -414,7 +518,8 @@ const TripForm: React.FC<FormProps> = ({ trip, customers, vehicles, drivers, cre
           </button>
         </div>
 
-        <fieldset disabled={locked} className="overflow-y-auto px-6 py-4 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+        <fieldset disabled={locked} className="space-y-3 min-w-0">
           {locked && <p className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">This trip is on an invoice, so it can no longer be changed.</p>}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div>
@@ -470,23 +575,24 @@ const TripForm: React.FC<FormProps> = ({ trip, customers, vehicles, drivers, cre
             </div>
             <div className="col-span-2">
               <label className={label}>Vehicle</label>
-              <select value={f.vehicleId || ''} onChange={(e) => pickVehicle(e.target.value)} className={input}>
-                <option value="">—</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.displayRegNo} {v.makeModel ? `· ${v.makeModel}` : ''}
-                    {v.engagement === 'on_call' ? ' (on call)' : ''}
-                  </option>
-                ))}
-              </select>
+              <VehiclePicker
+                vehicles={vehicles}
+                value={f.vehicleId}
+                onChange={pickVehicle}
+                emptyLabel="Pick: type model, e.g. Ertiga"
+                note={(x) => (x.engagement === 'on_call' ? 'on call' : '')}
+                blocked={(x) => blockedWhy(x.vendorId)}
+                className={input}
+              />
             </div>
             <div className="col-span-2">
               <label className={label}>Driver</label>
               <select value={f.driverId || ''} onChange={(e) => set({ driverId: e.target.value || null })} className={input}>
                 <option value="">—</option>
                 {drivers.map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <option key={d.id} value={d.id} disabled={Boolean(blockedWhy(d.vendorId)) && f.driverId !== d.id}>
                     {d.name}
+                    {blockedWhy(d.vendorId) ? ' (vendor blocked)' : ''}
                   </option>
                 ))}
               </select>
@@ -508,13 +614,40 @@ const TripForm: React.FC<FormProps> = ({ trip, customers, vehicles, drivers, cre
               <input type="number" min={0} value={f.closeKm ?? ''} onChange={(e) => set({ closeKm: numOrNull(e.target.value) })} className={`${input} font-mono`} />
             </div>
             <div className="col-span-2">
-              <label className={label}>Trip amount ₹</label>
-              <input type="number" min={0} value={f.amount || ''} onChange={(e) => set({ amount: Number(e.target.value) || 0 })} className={`${input} font-mono text-sm`} />
+              <label className={label}>Trip amount ₹ (customer pays)</label>
+              <MoneyInput value={f.amount} onChange={(n) => set({ amount: n || 0 })} className={`${input} font-mono text-sm`} />
             </div>
-            <div className="col-span-2">
-              <label className={label}>Toll &amp; parking ₹ (paid by customer)</label>
-              <input type="number" min={0} value={f.tollParking || ''} onChange={(e) => set({ tollParking: Number(e.target.value) || 0 })} className={`${input} font-mono`} />
+            <div>
+              <label className={label}>Toll ₹</label>
+              <MoneyInput value={toll} onChange={(n) => set({ tollParking: (n || 0) + parking })} className={`${input} font-mono`} />
             </div>
+            <div>
+              <label className={label}>Parking ₹</label>
+              <MoneyInput value={parking} onChange={(n) => set({ parking: n || 0, tollParking: toll + (n || 0) })} className={`${input} font-mono`} />
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl border border-line space-y-2">
+            <span className={label}>Our side (office only, never on the invoice)</span>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div>
+                <label className={label}>Our cost ₹</label>
+                <MoneyInput value={f.costAmount} onChange={(n) => set({ costAmount: n })} className={`${input} font-mono`} placeholder="Owner / fuel / driver" />
+              </div>
+              <div>
+                <label className={label}>Commission paid ₹</label>
+                <MoneyInput value={f.commissionAmount} onChange={(n) => set({ commissionAmount: n || 0 })} className={`${input} font-mono`} />
+              </div>
+              <div>
+                <label className={label}>Commission to</label>
+                <input value={f.commissionTo || ''} onChange={(e) => set({ commissionTo: e.target.value })} className={input} placeholder="Agent / hotel" />
+              </div>
+              <div>
+                <span className={label}>Our margin</span>
+                <output className={`block py-2 font-mono text-sm font-bold ${margin !== null && margin < 0 ? 'text-red-700' : 'text-ink'}`}>{margin === null ? 'Enter cost' : inr(margin)}</output>
+              </div>
+            </div>
+            <p className="text-[11px] text-ink-soft">Margin = trip amount − our cost − commission. Toll and parking are passed on to the customer, so they are not counted.</p>
           </div>
 
           <div className="p-3 rounded-xl border border-line bg-paper space-y-2">
@@ -548,6 +681,7 @@ const TripForm: React.FC<FormProps> = ({ trip, customers, vehicles, drivers, cre
           </div>
           {error && <p role="alert" className="text-red-700 bg-red-50 border border-red-200 rounded p-2">{error}</p>}
         </fieldset>
+        </div>
 
         <div className="flex justify-between items-center gap-2 px-6 py-3 border-t border-line">
           <span className="font-mono text-sm font-bold text-ink">Total {inr(tripTotal(f))}</span>

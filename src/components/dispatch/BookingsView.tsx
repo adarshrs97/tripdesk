@@ -12,6 +12,7 @@ import {
 import { Booking, CUSTOMER_TYPE_LABELS, SERVICE_TYPE_LABELS, ServiceType } from '../../engine/dispatch/types';
 import { ServiceBadge } from './ServiceBadge';
 import { MastersService, Vehicle, Driver, driverAssignability, driverTripPay } from '../../services/mastersService';
+import { VehiclePicker } from '../common/VehiclePicker';
 import { QuickInvoiceModal } from '../billing/QuickInvoiceModal';
 import type { BookingInvoiceDraft } from '../../services/dispatchService';
 import { DispatchService } from '../../services/dispatchService';
@@ -48,6 +49,9 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   // Vehicles & drivers come from the masters (previously a hard-coded list with made-up phone numbers)
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  // vendor id → why blocked: their vehicles and drivers cannot be allocated
+  const [blockedVendors, setBlockedVendors] = useState<Map<string, string>>(new Map());
+  const blockedWhy = (vendorId?: string | null) => (vendorId && blockedVendors.has(vendorId) ? `vendor blocked: ${blockedVendors.get(vendorId)}` : undefined);
 
   // Bookings list: Vehicle Name column can be sorted and filtered (requirements 4.1)
   const [vehicleFilter, setVehicleFilter] = useState<'all' | 'assigned' | 'unassigned' | string>('all');
@@ -63,6 +67,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     loadData();
     MastersService.getVehicles().then(setVehicles);
     MastersService.getDrivers().then(setDrivers);
+    MastersService.getVendors().then((list) => setBlockedVendors(new Map(list.filter((v) => v.isBlocked).map((v) => [v.id, v.blockReason || '']))));
   }, []);
 
   const vehicleNameOf = (b: Booking) => b.allocatedVehicleName || b.allocatedVehiclePlate || '';
@@ -130,6 +135,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     const drv = drivers.find((d) => d.id === selectedDriverId);
     if (!veh || !drv) {
       setAllocationError('Pick a vehicle and a driver.');
+      return;
+    }
+    const why = blockedWhy(veh.vendorId) || blockedWhy(drv.vendorId);
+    if (why) {
+      setAllocationError(`Cannot allocate, ${why}`);
       return;
     }
 
@@ -408,20 +418,15 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
             <form onSubmit={handleConfirmAllocation} className="space-y-4">
               <div>
                 <label className="block font-semibold text-ink mb-1">Select Fleet Vehicle</label>
-                <select
+                <VehiclePicker
+                  vehicles={vehicles}
                   value={selectedVehicleId}
-                  onChange={(e) => setSelectedVehicleId(e.target.value)}
+                  onChange={setSelectedVehicleId}
+                  emptyLabel="Pick: type model, e.g. Ertiga"
+                  note={(v) => (v.ownership === 'hired' ? 'hired' : '')}
+                  blocked={(v) => blockedWhy(v.vendorId)}
                   className="w-full px-3 py-2 border border-line rounded-lg font-semibold text-ink focus:border-brand focus:outline-none"
-                >
-                  <option value="">— pick a vehicle —</option>
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.displayRegNo}
-                      {v.makeModel ? ` - ${v.makeModel}` : ''}
-                      {v.ownership === 'hired' ? ' (hired)' : ''}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div>
@@ -433,10 +438,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                 >
                   <option value="">— pick a driver —</option>
                   {drivers.map((d) => {
-                    const check = driverAssignability(d, allocatingBooking.pickupDateTime?.slice(0, 10));
+                    const check = driverAssignability(d);
                     return (
-                      <option key={d.id} value={d.id} disabled={!check.assignable}>
+                      <option key={d.id} value={d.id} disabled={!check.assignable || Boolean(blockedWhy(d.vendorId))}>
                         {d.name}
+                        {blockedWhy(d.vendorId) ? ' (vendor blocked)' : ''}
                         {d.locationOfOperation ? ` · ${d.locationOfOperation}` : ''}
                         {d.driverType !== 'permanent' ? ` · ${d.driverType.replace('_', '-')}` : ''}
                         {!check.assignable ? ` — ${check.reason}` : check.needsCloserReview ? ' — police clearance under review' : ''}

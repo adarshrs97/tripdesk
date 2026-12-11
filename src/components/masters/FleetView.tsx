@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Vehicle, Driver, Vendor, MastersService, driverAssignability, FUEL_LABELS } from '../../services/mastersService';
+import { Vehicle, Driver, Vendor, MastersService, driverAssignability, FUEL_LABELS, areaText } from '../../services/mastersService';
+import { OwnerDriverModal } from './OwnerDriverModal';
+import { searchVehicles, vehicleModel } from '../common/vehicleSearch';
 import { DriverOnboardingModal } from './DriverOnboardingModal';
 import { useAuth } from '../../context/AuthContext';
 import { VehicleModal } from './VehicleModal';
@@ -47,6 +49,7 @@ export const FleetView: React.FC = () => {
       const t = String(v ?? '').toLowerCase();
       return t.includes(q) || (qDigits.length >= 3 && t.replace(/[^0-9a-z]/g, '').includes(qDigits));
     });
+  const [ownerDriverOpen, setOwnerDriverOpen] = useState(false);
   const [vehicleModal, setVehicleModal] = useState<{ open: boolean; vehicle: Vehicle | null }>({ open: false, vehicle: null });
 
   async function loadData() {
@@ -86,7 +89,7 @@ export const FleetView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center p-1 bg-paper border border-line rounded-lg">
             <button
               onClick={() => setActiveTab('vehicles')}
@@ -115,6 +118,13 @@ export const FleetView: React.FC = () => {
           </div>
 
           <button
+            onClick={() => setOwnerDriverOpen(true)}
+            className="px-3 py-2 text-xs font-semibold rounded-lg border border-line bg-white text-ink hover:border-brand shrink-0"
+          >
+            Add driver-cum-owner
+          </button>
+
+          <button
             onClick={handleAdd}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-brand text-white hover:bg-brand-dark transition-colors shrink-0 shadow-xs"
           >
@@ -131,7 +141,7 @@ export const FleetView: React.FC = () => {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={activeTab === 'vehicles' ? 'Search by number, model, type, feature…' : activeTab === 'drivers' ? 'Search by name, phone, licence, vehicle…' : 'Search by vendor, contact, phone…'}
+          placeholder={activeTab === 'vehicles' ? 'Search by model (e.g. Ertiga), number, feature…' : activeTab === 'drivers' ? 'Search by name, phone, licence, vehicle…' : 'Search by vendor, city, contact, phone…'}
           className="w-full md:w-96 px-3 py-2 border border-line rounded-lg text-sm bg-white"
         />
         {activeTab !== 'drivers' && (
@@ -172,7 +182,7 @@ export const FleetView: React.FC = () => {
               </p>
             </div>
           ) : (
-            vehicles.filter((v) => (vehicleCat === 'all' || (v.engagement || 'permanent') === vehicleCat) && hit(v.displayRegNo, v.regNo, v.makeModel, v.vehicleType, v.fuelType, v.ownership, v.engagement === 'on_call' ? 'on call' : 'permanent', ...(v.features || []), vendors.find((x) => x.id === v.vendorId)?.name)).map((v) => {
+            searchVehicles(vehicles, '').filter((v) => (vehicleCat === 'all' || (v.engagement || 'permanent') === vehicleCat) && hit(v.displayRegNo, v.regNo, v.makeModel, v.vehicleType, v.fuelType, v.ownership, v.engagement === 'on_call' ? 'on call' : 'permanent', ...(v.features || []), vendors.find((x) => x.id === v.vendorId)?.name)).map((v) => {
             const vFlags = allFlags.filter(
               (f) => f.entityType === 'vehicle' && (f.entityId === v.id || f.entityId === v.regNo || f.entityId === v.displayRegNo)
             );
@@ -185,13 +195,13 @@ export const FleetView: React.FC = () => {
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-sm text-ink block">
-                          {v.displayRegNo}
+                        <span className="font-heading font-bold text-sm text-ink block">
+                          {vehicleModel(v)}
                         </span>
                         <EntityFlagBadge flags={vFlags} compact />
                       </div>
-                      <span className="text-xs text-ink-soft">
-                        {v.makeModel || 'Model: Not provided'}
+                      <span className="font-mono text-xs text-ink-soft">
+                        {v.displayRegNo}
                       </span>
                     </div>
                     <span className="flex flex-col items-end gap-1">
@@ -285,7 +295,7 @@ export const FleetView: React.FC = () => {
               </p>
             </div>
           ) : (
-            drivers.filter((d) => hit(d.name, d.phone, d.altPhone1, d.altPhone2, ...(d.extraPhones || []), d.emergencyContactName, d.licenseNo, d.badgeNo, d.driverType, d.locationOfOperation, vehicles.find((x) => x.id === d.assignedVehicleId)?.displayRegNo)).map((d) => {
+            drivers.filter((d) => hit(d.name, d.phone, d.altPhone1, d.altPhone2, ...(d.extraPhones || []), d.emergencyContactName, d.emergencyContactPhone, d.emergencyContactPhone2, d.ownerDriver ? 'driver cum owner' : '', d.licenseNo, d.badgeNo, d.driverType, d.locationOfOperation, vehicles.find((x) => x.id === d.assignedVehicleId)?.displayRegNo)).map((d) => {
             const dFlags = allFlags.filter(
               (f) => f.entityType === 'driver' && (f.entityId === d.id || f.entityId.toLowerCase() === d.name.toLowerCase())
             );
@@ -309,7 +319,7 @@ export const FleetView: React.FC = () => {
                       </div>
                     </div>
                     <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-paper border border-line text-ink-soft uppercase">
-                      {d.driverType.replace('_', '-')}
+                      {d.ownerDriver ? 'driver-cum-owner' : d.driverType.replace('_', '-')}
                     </span>
                   </div>
 
@@ -318,13 +328,13 @@ export const FleetView: React.FC = () => {
                     <MapPin className="w-3 h-3 text-ink-faint" />
                     <span>{d.locationOfOperation || 'Location of operation: not set'}</span>
                   </div>
-                  {d.emergencyContactName && (
+                  {(d.emergencyContactName || d.emergencyContactPhone || d.emergencyContactPhone2) && (
                     <div className="flex items-center justify-between">
                       <span className="text-ink-faint">Emergency:</span>
                       <span className="text-[11px]">
                         {d.emergencyContactName}
                         {d.emergencyContactRelation ? ` (${d.emergencyContactRelation})` : ''}
-                        {d.emergencyContactPhone ? <span className="font-mono"> {d.emergencyContactPhone}</span> : null}
+                        <span className="font-mono"> {[d.emergencyContactPhone, d.emergencyContactPhone2].filter(Boolean).join(' · ')}</span>
                       </span>
                     </div>
                   )}
@@ -374,14 +384,6 @@ export const FleetView: React.FC = () => {
                       Approved without full documents by {d.approvalOverrideBy || 'admin'}: {d.approvalOverrideReason}
                     </div>
                   )}
-                  {d.driverType === 'temporary' && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-ink-faint">Valid:</span>
-                      <span className="font-mono text-[11px]">
-                        {d.validFrom || '—'} → {d.validTo || '—'}
-                      </span>
-                    </div>
-                  )}
                   {d.driverType === 'vendor_supplied' && (
                     <div className="flex items-center justify-between">
                       <span className="text-ink-faint">Vendor:</span>
@@ -421,6 +423,7 @@ export const FleetView: React.FC = () => {
                 <th className="px-4 py-2 text-left">Category</th>
                 <th className="px-4 py-2 text-left">Type</th>
                 <th className="px-4 py-2 text-left">Contact</th>
+                <th className="px-4 py-2 text-left">Area</th>
                 <th className="px-4 py-2 text-left">Agreed terms (on call)</th>
                 <th className="px-4 py-2 text-left">Vehicles</th>
                 <th className="px-4 py-2 text-left">Drivers</th>
@@ -429,19 +432,22 @@ export const FleetView: React.FC = () => {
             <tbody className="divide-y divide-line">
               {vendors.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-ink-soft">
+                  <td colSpan={8} className="px-4 py-8 text-center text-ink-soft">
                     No vendors yet. Add the owners of hired vehicles, hotels and activity providers here.
                   </td>
                 </tr>
               ) : (
                 vendors
-                  .filter((v) => (vendorCat === 'all' || (v.engagement || 'permanent') === vendorCat) && hit(v.name, v.vendorType, v.contactPerson, v.altContactPerson, v.email, v.address, ...allPhones(v.phone, v.extraPhones), v.altPhone, v.engagement === 'on_call' ? 'on call' : 'permanent'))
+                  .filter((v) => (vendorCat === 'all' || (v.engagement || 'permanent') === vendorCat) && hit(v.name, v.vendorType, v.contactPerson, v.altContactPerson, v.email, v.address, ...allPhones(v.phone, v.extraPhones), v.altPhone, v.engagement === 'on_call' ? 'on call' : 'permanent', ...(v.operatingAreas || []).map(areaText), v.notes, v.blockReason, v.isBlocked ? 'blocked' : ''))
                   .map((v) => (
                   <tr key={v.id} className="hover:bg-paper/50 cursor-pointer" onClick={() => setVendorForm(v)}>
                     <td className="px-4 py-2 font-semibold text-ink">
                       <Building2 className="inline w-3.5 h-3.5 mr-1 text-brand" />
                       {v.name}
                       {!v.isActive && <span className="ml-1 text-[10px] text-ink-faint">(inactive)</span>}
+                      {drivers.some((d) => d.ownerDriver && d.vendorId === v.id) && <span className="ml-1 px-1.5 py-0.5 rounded bg-brand-tint text-brand text-[10px]">Driver-cum-owner</span>}
+                      {v.isBlocked && <div className="text-[11px] font-semibold text-red-700">Blocked: {v.blockReason}</div>}
+                      {v.notes && <div className="text-[11px] font-normal text-ink-soft max-w-xs whitespace-pre-line">{v.notes}</div>}
                     </td>
                     <td className="px-4 py-2">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${v.engagement === 'on_call' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
@@ -457,6 +463,7 @@ export const FleetView: React.FC = () => {
                         </div>
                       )}
                     </td>
+                    <td className="px-4 py-2">{(v.operatingAreas || []).map((a, i) => <div key={i}>{areaText(a)}</div>)}</td>
                     <td className="px-4 py-2">{vendorTermsSummary(v)}</td>
                     <td className="px-4 py-2 font-mono">{vehicles.filter((x) => x.vendorId === v.id).map((x) => x.displayRegNo).join(', ') || '—'}</td>
                     <td className="px-4 py-2">{drivers.filter((d) => d.vendorId === v.id).map((d) => d.name).join(', ') || '—'}</td>
@@ -488,6 +495,19 @@ export const FleetView: React.FC = () => {
           onClose={() => setDriverModal({ open: false, driver: null })}
           onSaved={async () => {
             setDriverModal({ open: false, driver: null });
+            await loadData();
+          }}
+        />
+      )}
+
+      {ownerDriverOpen && (
+        <OwnerDriverModal
+          onClose={() => {
+            setOwnerDriverOpen(false);
+            loadData();
+          }}
+          onSaved={async () => {
+            setOwnerDriverOpen(false);
             await loadData();
           }}
         />

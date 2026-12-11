@@ -799,7 +799,7 @@ export class DispatchService {
 
   /**
    * Allocates vehicle and driver to a booking.
-   * - Drivers must be verified ("Active"); temporary drivers expire after their validity window (§4.2a/b).
+   * - Drivers must be verified ("Active"); there is no validity window (§4.2a/b).
    * - Any 'avoid' flag on the vehicle or driver needs an override reason, which is logged (§4.10).
    */
   static async allocateVehicleAndDriver(
@@ -821,7 +821,7 @@ export class DispatchService {
     const driver = MastersService.getDriversSync().find((d) => d.id === allocation.driverId);
     let needsCloserReview = false;
     if (driver) {
-      const check = driverAssignability(driver, booking.pickupDateTime?.slice(0, 10) || today());
+      const check = driverAssignability(driver);
       if (!check.assignable) {
         throw new Error(`${driver.name} cannot be assigned: ${check.reason}.`);
       }

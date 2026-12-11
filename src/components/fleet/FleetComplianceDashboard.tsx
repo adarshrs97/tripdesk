@@ -11,7 +11,11 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
-import { ComplianceService } from '../../services/complianceService';
+import { ComplianceService, ServiceLog, SERVICE_LOG_LABELS } from '../../services/complianceService';
+import { MastersService, Vehicle } from '../../services/mastersService';
+import { VehiclePicker } from '../common/VehiclePicker';
+import { vehicleLabel } from '../common/vehicleSearch';
+import { MoneyInput } from '../common/MoneyInput';
 import {
   VehicleChecklistResult,
   DriverChecklistResult,
@@ -21,7 +25,7 @@ import {
 } from '../../engine/compliance';
 
 export const FleetComplianceDashboard: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'alerts' | 'vehicles' | 'drivers'>('alerts');
+  const [activeTab, setActiveTab] = useState<'alerts' | 'vehicles' | 'drivers' | 'costs'>('alerts');
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [severityFilter, setSeverityFilter] = useState<'all' | 'critical' | 'warning' | 'notice'>('all');
@@ -42,11 +46,16 @@ export const FleetComplianceDashboard: React.FC = () => {
   // Service Log Modal state
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
   const [serviceVehicleId, setServiceVehicleId] = useState('');
+  const [fleet, setFleet] = useState<Vehicle[]>([]);
+  const [logs, setLogs] = useState<ServiceLog[]>([]);
+  const [serviceNotes, setServiceNotes] = useState('');
+  const [serviceError, setServiceError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [serviceDate, setServiceDate] = useState(new Date().toISOString().split('T')[0]);
-  const [serviceOdo, setServiceOdo] = useState('157800');
-  const [serviceType, setServiceType] = useState<'periodic' | 'oil_change' | 'brake_pad' | 'tyres' | 'general'>('periodic');
-  const [workshopName, setWorkshopName] = useState('Maruti Popular Motors, Trivandrum');
-  const [billAmount, setBillAmount] = useState('4500');
+  const [serviceOdo, setServiceOdo] = useState('');
+  const [serviceType, setServiceType] = useState<ServiceLog['serviceType']>('periodic');
+  const [workshopName, setWorkshopName] = useState('');
+  const [billAmount, setBillAmount] = useState<number | null>(null);
   const [serviceSuccess, setServiceSuccess] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -58,9 +67,8 @@ export const FleetComplianceDashboard: React.FC = () => {
       setDriverChecklists(data.driverChecklists);
       setAlerts(data.alerts);
       setMetrics(data.metrics);
-      if (data.vehicleChecklists.length > 0 && !serviceVehicleId) {
-        setServiceVehicleId(data.vehicleChecklists[0].vehicleId);
-      }
+      setFleet(await MastersService.getVehicles());
+      setLogs(await ComplianceService.getServiceLogs().catch(() => []));
     } finally {
       setLoading(false);
     }
@@ -72,24 +80,44 @@ export const FleetComplianceDashboard: React.FC = () => {
 
   const handleLogService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serviceVehicleId) return;
+    if (!serviceVehicleId) return setServiceError('Pick the vehicle.');
+    setServiceError(null);
+    setSaving(true);
+    try {
+      await ComplianceService.logVehicleService({
+        vehicleId: serviceVehicleId,
+        serviceDate,
+        odometerReading: parseInt(serviceOdo, 10),
+        serviceType,
+        workshopName: workshopName.trim(),
+        billAmount: billAmount || 0,
+        notes: serviceNotes.trim() || undefined,
+      });
+    } catch (err: any) {
+      setSaving(false);
+      return setServiceError(err.message);
+    }
 
-    await ComplianceService.logVehicleService({
-      vehicleId: serviceVehicleId,
-      serviceDate,
-      odometerReading: parseInt(serviceOdo, 10),
-      serviceType,
-      workshopName,
-      billAmount: parseFloat(billAmount) || 0,
-    });
-
-    setServiceSuccess('Service maintenance record logged successfully. Next service recalibrated.');
+    setServiceSuccess('Saved. See it under “Maintenance & costs”.');
     setTimeout(() => {
+      setSaving(false);
       setServiceSuccess(null);
       setIsServiceModalOpen(false);
+      setServiceVehicleId('');
+      setServiceOdo('');
+      setWorkshopName('');
+      setBillAmount(null);
+      setServiceNotes('');
+      setActiveTab('costs');
       loadData();
     }, 1200);
   };
+
+  const vehicleText = (id: string) => {
+    const v = fleet.find((x) => x.id === id);
+    return v ? vehicleLabel(v) : 'Vehicle removed';
+  };
+  const shownLogs = logs.filter((l) => `${vehicleText(l.vehicleId)} ${l.workshopName} ${SERVICE_LOG_LABELS[l.serviceType]} ${l.notes}`.toLowerCase().includes(searchTerm.toLowerCase()));
 
   const filteredAlerts = alerts.filter(a => {
     const matchesSearch = a.targetIdentifier.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -134,7 +162,7 @@ export const FleetComplianceDashboard: React.FC = () => {
             className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Log Vehicle Service</span>
+            <span>Add maintenance / repair cost</span>
           </button>
           <button
             onClick={loadData}
@@ -228,6 +256,16 @@ export const FleetComplianceDashboard: React.FC = () => {
           >
             <Users className="w-3.5 h-3.5" />
             <span>Driver Credentials Checklist ({driverChecklists.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('costs')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'costs'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Maintenance &amp; costs ({logs.length})
           </button>
         </div>
 
@@ -513,6 +551,42 @@ export const FleetComplianceDashboard: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'costs' && (
+        <div className="bg-white rounded-2xl border border-gray-200/80 overflow-x-auto shadow-xs">
+          <p className="px-4 py-3 text-xs font-semibold text-gray-700">
+            {shownLogs.length} record(s), total ₹{shownLogs.reduce((s, l) => s + l.amount, 0).toLocaleString('en-IN')}. Search a vehicle above to see what it has cost.
+          </p>
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-gray-50/80 border-y border-gray-200 text-gray-500 font-semibold uppercase tracking-wider text-[10px]">
+                {['Date', 'Vehicle', 'Type', 'What was done', 'Workshop', 'Odometer'].map((h) => (
+                  <th key={h} className="py-3 px-3">{h}</th>
+                ))}
+                <th className="py-3 px-3 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {shownLogs.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-6 px-3 text-center text-gray-500">Nothing recorded yet. Use “Add maintenance / repair cost”.</td>
+                </tr>
+              )}
+              {shownLogs.map((l) => (
+                <tr key={l.id}>
+                  <td className="py-2 px-3 font-mono whitespace-nowrap">{l.serviceDate.split('-').reverse().join('/')}</td>
+                  <td className="py-2 px-3 font-semibold">{vehicleText(l.vehicleId)}</td>
+                  <td className="py-2 px-3">{SERVICE_LOG_LABELS[l.serviceType]}</td>
+                  <td className="py-2 px-3">{l.notes}</td>
+                  <td className="py-2 px-3">{l.workshopName}</td>
+                  <td className="py-2 px-3 font-mono">{l.odometer?.toLocaleString('en-IN')}</td>
+                  <td className="py-2 px-3 text-right font-mono font-semibold">₹{l.amount.toLocaleString('en-IN')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* SERVICE LOG MODAL */}
       {isServiceModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -540,18 +614,13 @@ export const FleetComplianceDashboard: React.FC = () => {
 
               <div>
                 <label className="block text-gray-700 font-semibold mb-1">Vehicle *</label>
-                <select
-                  aria-label="Vehicle"
+                <VehiclePicker
+                  vehicles={fleet}
                   value={serviceVehicleId}
-                  onChange={(e) => setServiceVehicleId(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-2.5 py-2 font-mono"
-                >
-                  {vehicleChecklists.map((v) => (
-                    <option key={v.vehicleId} value={v.vehicleId}>
-                      {v.displayRegNo}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setServiceVehicleId}
+                  emptyLabel="Pick: type model or number"
+                  className="w-full border border-gray-300 rounded-lg px-2.5 py-2"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -586,21 +655,16 @@ export const FleetComplianceDashboard: React.FC = () => {
                     onChange={(e) => setServiceType(e.target.value as any)}
                     className="w-full border border-gray-300 rounded-lg px-2.5 py-2"
                   >
-                    <option value="periodic">Periodic Full Service</option>
-                    <option value="oil_change">Engine Oil & Filter</option>
-                    <option value="brake_pad">Brake Pads / Liners</option>
-                    <option value="tyres">Tyre Replacement</option>
-                    <option value="general">General Repairs</option>
+                    {Object.entries(SERVICE_LOG_LABELS).map(([k, l]) => (
+                      <option key={k} value={k}>
+                        {l}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label className="block text-gray-700 font-semibold mb-1">Bill Amount (₹)</label>
-                  <input
-                    type="number"
-                    value={billAmount}
-                    onChange={(e) => setBillAmount(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-2.5 py-2 font-mono"
-                  />
+                  <MoneyInput aria-label="Bill amount" value={billAmount} onChange={setBillAmount} className="w-full border border-gray-300 rounded-lg px-2.5 py-2 font-mono" />
                 </div>
               </div>
 
@@ -614,6 +678,13 @@ export const FleetComplianceDashboard: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label className="block text-gray-700 font-semibold mb-1">What was done</label>
+                <input aria-label="What was done" value={serviceNotes} onChange={(e) => setServiceNotes(e.target.value)} className="w-full border border-gray-300 rounded-lg px-2.5 py-2" placeholder="e.g. Two front tyres, wheel alignment" />
+              </div>
+
+              {serviceError && <p role="alert" className="p-3 rounded-lg bg-red-50 text-red-800 border border-red-200">{serviceError}</p>}
+
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
@@ -624,6 +695,7 @@ export const FleetComplianceDashboard: React.FC = () => {
                 </button>
                 <button
                   type="submit"
+                  disabled={saving}
                   className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg shadow-xs"
                 >
                   Save Service Record

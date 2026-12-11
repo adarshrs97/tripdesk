@@ -23,6 +23,8 @@ const fromRow = (r: any): AttendanceRecord => ({
   normalTrips: r.normal_trips || 0,
   commission: Number(r.commission || 0),
   otherWork: Number(r.other_work_amount || 0),
+  commissionNote: r.commission_note || undefined,
+  otherWorkNote: r.other_work_note || undefined,
   notes: r.notes || undefined,
 });
 
@@ -58,6 +60,8 @@ export const StaffService = {
         normal_trips: r.normalTrips || 0,
         commission: r.commission || 0,
         other_work_amount: r.otherWork || 0,
+        commission_note: r.commissionNote?.trim() || null,
+        other_work_note: r.otherWorkNote?.trim() || null,
         notes: r.notes || null,
         updated_at: new Date().toISOString(),
       })),

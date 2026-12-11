@@ -6,7 +6,7 @@ export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
   present: 'Present',
   half_day: 'Half day',
   leave: 'Leave',
-  reported_not_driving: 'Reported, not driving',
+  reported_not_driving: 'Waiting (no trip)',
   absent: 'Absent',
 };
 
@@ -21,7 +21,16 @@ export interface AttendanceRecord {
   commission: number; // for trips / guest activities the driver brought in
   /** Extra pay for other work that day (washing, errands, standby…). */
   otherWork?: number;
+  /** What the incentive (commission) and the extra-work amounts were for. */
+  commissionNote?: string;
+  otherWorkNote?: string;
   notes?: string;
+}
+
+export interface PayItem {
+  date: string;
+  note: string;
+  amount: number;
 }
 
 export interface IncentiveRates {
@@ -37,6 +46,8 @@ export interface PayrollDriver {
   driverType: 'permanent' | 'temporary' | 'vendor_supplied';
   monthlySalary?: number | null;
   dayRate?: number | null;
+  /** Minimum for a day the driver came in and waited without a trip (temporary / vendor drivers). */
+  dailyBataRate?: number | null;
   incentiveRates?: IncentiveRates;
   /** 'percent': paid a share of each trip's amount (with a minimum per trip) instead of salary / day rate. */
   payMode?: 'fixed' | 'percent';
@@ -67,6 +78,10 @@ export interface SalaryResult {
   tripCounts: { office: number; transfer: number; night: number; normal: number };
   commission: number;
   otherWork: number;
+  waitingDays: number;
+  waitingBata: number;
+  incentiveItems: PayItem[];
+  extraWorkItems: PayItem[];
   gross: number;
   advances: AdvanceRecord[];
   advancesTotal: number;
@@ -80,6 +95,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * Permanent drivers: monthly salary, less 1 day's pay per leave/absent day and half a day per half day
  *   (per-day = salary ÷ days in month). Unmarked days are treated as paid but reported as a warning.
  * Temporary / vendor-supplied: day rate × days worked (half day = ½), settled per assignment.
+ *   With a waiting bata set, a "reported, no trip" day earns the bata instead of the day rate.
  * Plus trip-type incentives and commission, less unrecovered advances given up to month end.
  */
 export function calculateDriverSalary(
@@ -108,6 +124,10 @@ export function calculateDriverSalary(
   }
   const unmarked = daysInMonth - byDate.size;
   const warnings: string[] = [];
+  const waitingDays = [...byDate.values()].filter((a) => a.status === 'reported_not_driving').length;
+  // Salary already covers a permanent driver's waiting days
+  const bata = driver.driverType === 'permanent' ? 0 : Number(driver.dailyBataRate || 0);
+  const waitingBata = round2(waitingDays * bata);
 
   let basePay = 0;
   let basis = '';
@@ -133,6 +153,7 @@ export function calculateDriverSalary(
     basePay = round2(tripAmounts.reduce((sum, amt) => sum + Math.max(Math.round((Math.max(0, amt) * pct) / 100), min), 0));
     basis = `${tripAmounts.length} trip(s) × ${pct}%${min ? ` (min ₹${min.toLocaleString('en-IN')} per trip)` : ''}`;
     if (tripAmounts.length === 0) warnings.push('No trips found for this driver this month.');
+    if (driver.driverType !== 'permanent' && waitingDays > 0 && !bata) warnings.push(`${waitingDays} waiting day(s) earn nothing. Set a waiting bata.`);
   } else if (driver.driverType === 'permanent') {
     const salary = Number(driver.monthlySalary || 0);
     if (!salary) warnings.push('Monthly salary not set for this driver.');
@@ -144,7 +165,7 @@ export function calculateDriverSalary(
   } else {
     const rate = Number(driver.dayRate || 0);
     if (!rate) warnings.push('Day rate not set for this driver.');
-    const worked = present + half * 0.5;
+    const worked = present - (bata ? waitingDays : 0) + half * 0.5;
     basePay = round2(rate * worked);
     basis = `${worked} day(s) worked × ₹${rate}`;
   }
@@ -167,11 +188,17 @@ export function calculateDriverSalary(
   const commission = round2(mine.reduce((s, a) => s + Number(a.commission || 0), 0));
   const otherWork = round2(mine.reduce((s, a) => s + Number(a.otherWork || 0), 0));
 
+  const items = (amount: 'commission' | 'otherWork', note: 'commissionNote' | 'otherWorkNote'): PayItem[] =>
+    mine
+      .filter((a) => Number(a[amount] || 0) > 0)
+      .map((a) => ({ date: a.date, note: a[note]?.trim() || '', amount: Number(a[amount]) }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
   const due = advances.filter(
     (a) => a.driverId === driver.id && a.date <= monthEnd && (!a.recoveredInMonth || a.recoveredInMonth === month)
   );
   const advancesTotal = round2(due.reduce((s, a) => s + Number(a.amount || 0), 0));
-  const gross = round2(basePay + incentives.total + commission + otherWork);
+  const gross = round2(basePay + waitingBata + incentives.total + commission + otherWork);
   const net = round2(gross - advancesTotal);
   if (net < 0) warnings.push('Advances exceed this month\'s pay; the balance carries to next month.');
 
@@ -190,6 +217,10 @@ export function calculateDriverSalary(
     tripCounts,
     commission,
     otherWork,
+    waitingDays,
+    waitingBata,
+    incentiveItems: items('commission', 'commissionNote'),
+    extraWorkItems: items('otherWork', 'otherWorkNote'),
     gross,
     advances: due,
     advancesTotal,

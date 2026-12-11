@@ -22,7 +22,14 @@ export interface DailyTrip {
   startKm?: number | null;
   closeKm?: number | null;
   amount: number;
+  /** Toll and parking together, charged to the customer at actuals. */
   tollParking: number;
+  /** The parking part of tollParking; the rest is toll. */
+  parking?: number;
+  /** What the trip costs us (owner / vendor / driver / fuel). Null until entered. Never printed. */
+  costAmount?: number | null;
+  commissionAmount?: number;
+  commissionTo?: string | null;
   paymentMode: TripPaymentMode;
   collected: boolean;
   invoiceId?: string | null;
@@ -50,6 +57,10 @@ export function mapDailyTripRow(r: any): DailyTrip {
     closeKm: num(r.close_km),
     amount: Number(r.amount || 0),
     tollParking: Number(r.toll_parking || 0),
+    parking: Number(r.parking || 0),
+    costAmount: num(r.cost_amount),
+    commissionAmount: Number(r.commission_amount || 0),
+    commissionTo: r.commission_to,
     paymentMode: r.payment_mode,
     collected: Boolean(r.collected),
     invoiceId: r.invoice_id,
@@ -76,6 +87,10 @@ function toRow(t: DailyTrip) {
     close_km: t.closeKm ?? null,
     amount: t.amount || 0,
     toll_parking: t.tollParking || 0,
+    parking: t.parking || 0,
+    cost_amount: t.costAmount ?? null,
+    commission_amount: t.commissionAmount || 0,
+    commission_to: t.commissionTo?.trim() || null,
     payment_mode: t.paymentMode,
     collected: t.paymentMode === 'credit' ? false : t.collected,
     notes: t.notes || null,
@@ -90,6 +105,7 @@ export function validateDailyTrip(t: Partial<DailyTrip>): string[] {
   if (!t.customerName?.trim()) out.push('Enter the customer name (or "Walk-in").');
   if (t.startKm != null && t.closeKm != null && t.closeKm < t.startKm) out.push('Closing km is less than starting km.');
   if (!(Number(t.amount) >= 0)) out.push('Amount cannot be negative.');
+  if ((t.costAmount ?? 0) < 0 || (t.commissionAmount ?? 0) < 0) out.push('Cost and commission cannot be negative.');
   if (t.paymentMode === 'credit' && !t.customerId) out.push('Credit trips must be for a saved customer, so they can be billed later.');
   return out;
 }
@@ -99,14 +115,67 @@ export const tripKm = (t: Pick<DailyTrip, 'startKm' | 'closeKm'>) =>
 
 export const tripTotal = (t: Pick<DailyTrip, 'amount' | 'tollParking'>) => (t.amount || 0) + (t.tollParking || 0);
 
+/**
+ * Our margin on a trip: the trip amount less our cost and any commission. Toll and parking are left out,
+ * as the customer pays them at actuals. Null until the cost is entered, so it never looks like pure profit.
+ */
+export const tripMargin = (t: Pick<DailyTrip, 'amount' | 'costAmount' | 'commissionAmount'>): number | null =>
+  t.costAmount == null ? null : (t.amount || 0) - t.costAmount - (t.commissionAmount || 0);
+
+const norm = (s?: string | null) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** An already saved trip on the same day that looks like this one. A warning, not a block: repeat runs are real. */
+export function findLikelyDuplicate(t: DailyTrip, others: DailyTrip[]): { trip: DailyTrip; reason: string } | null {
+  for (const o of others) {
+    if (o.id === t.id || o.tripDate !== t.tripDate) continue;
+    if (t.vehicleId && o.vehicleId === t.vehicleId) {
+      if (t.startKm != null && o.startKm === t.startKm) return { trip: o, reason: 'same vehicle and same starting km' };
+      const [a, b] = [t.startTime || '', o.startTime || ''];
+      const overlap = a && b && (a === b || (a > b ? a < (o.endTime || '') : b < (t.endTime || '')));
+      if (overlap) return { trip: o, reason: 'same vehicle at the same time' };
+    }
+    const sameCustomer = t.customerId ? o.customerId === t.customerId : norm(o.customerName) === norm(t.customerName);
+    if (!sameCustomer || (t.startTime && o.startTime && t.startTime !== o.startTime)) continue;
+    const route = norm(t.fromPlace) || norm(t.toPlace);
+    if (route && norm(t.fromPlace) === norm(o.fromPlace) && norm(t.toPlace) === norm(o.toPlace)) {
+      return { trip: o, reason: 'same customer and same route' };
+    }
+    if (!route && !norm(o.fromPlace) && !norm(o.toPlace) && t.amount > 0 && o.amount === t.amount) {
+      return { trip: o, reason: 'same customer and same amount' };
+    }
+  }
+  return null;
+}
+
+/** Trips from any date matching every word typed (customer, phone, place, vehicle, driver, date), newest first. */
+export function searchTrips(
+  trips: DailyTrip[],
+  query: string,
+  vehicleName: (id?: string | null) => string,
+  driverName: (id?: string | null) => string
+): DailyTrip[] {
+  const words = query.split(/\s+/).map(norm).filter(Boolean);
+  return trips
+    .filter((t) => {
+      const [y, m, d] = t.tripDate.split('-');
+      const hay = [t.customerName, t.customerPhone, t.fromPlace, t.toPlace, t.notes, t.commissionTo, t.invoiceNumber, vehicleName(t.vehicleId), driverName(t.driverId), t.tripDate, `${d}/${m}/${y}`].map(norm);
+      // The whole query may be a phone or vehicle number typed with spaces
+      return words.every((w) => hay.some((h) => h.includes(w))) || (words.length > 1 && hay.some((h) => h.includes(words.join(''))));
+    })
+    .sort((a, b) => b.tripDate.localeCompare(a.tripDate));
+}
+
 /** Day / period totals by payment mode, plus cash and UPI still to collect. */
 export function summariseTrips(trips: DailyTrip[]) {
-  const s = { count: trips.length, km: 0, cash: 0, upi: 0, credit: 0, total: 0, toCollect: 0, creditUnbilled: 0 };
+  const s = { count: trips.length, km: 0, cash: 0, upi: 0, credit: 0, total: 0, toCollect: 0, creditUnbilled: 0, margin: 0, withoutCost: 0 };
   for (const t of trips) {
     const amt = tripTotal(t);
     s.km += tripKm(t);
     s[t.paymentMode] += amt;
     s.total += amt;
+    const margin = tripMargin(t);
+    if (margin === null) s.withoutCost += 1;
+    else s.margin += margin;
     if (t.paymentMode !== 'credit' && !t.collected) s.toCollect += amt;
     if (t.paymentMode === 'credit' && !t.invoiceId) s.creditUnbilled += amt;
   }

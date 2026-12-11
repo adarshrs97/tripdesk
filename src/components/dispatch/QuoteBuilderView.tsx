@@ -46,6 +46,7 @@ import { calculateQuoteBreakdown, activitiesTotal, EMPTY_TARIFF_RATE } from '../
 import { DispatchService, ActivityMasterItem, GuestRecord, HistoryMatch } from '../../services/dispatchService';
 import { SettingsService } from '../../services/settingsService';
 import { MastersService, Vehicle, Driver, Vendor, driverAssignability } from '../../services/mastersService';
+import { VehiclePicker } from '../common/VehiclePicker';
 import { FlagsService } from '../../services/flagsService';
 import { InternalFlag } from '../../engine/flags';
 import { EntityFlagBadge } from '../flags/EntityFlagBadge';
@@ -261,10 +262,11 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
                 e.tourNights ? `${e.tourNights} night(s)` : '',
                 e.tourAdults ? `${e.tourAdults} adult(s)` : '',
                 e.tourChildren ? `${e.tourChildren} child(ren)` : '',
+                e.tourRooms ? `${e.tourRooms} room(s)` : '',
                 e.tourHotelCategory ? `${e.tourHotelCategory} hotels` : '',
               ].filter(Boolean).join(', ')
             : '';
-        if (e.serviceType === 'tour_package' && e.tourHotelCategory) setStay((st) => ({ ...st, required: true, propertyType: e.tourHotelCategory }));
+        if (e.serviceType === 'tour_package' && (e.tourHotelCategory || e.tourRooms)) setStay((st) => ({ ...st, required: true, propertyType: e.tourHotelCategory, rooms: e.tourRooms }));
         setSpecialRequirement([e.requirement, tourFacts, e.notes].filter(Boolean).join(' — '));
         setMode('create');
       });
@@ -369,7 +371,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
       : liveBreakdown.grandTotal > 0 && Boolean(trip.pickupPlace) && Boolean(trip.pickupDate));
 
   const selectedDriver = drivers.find((d) => d.id === preferredDriverId);
-  const driverCheck = selectedDriver ? driverAssignability(selectedDriver, trip.pickupDate) : null;
+  const driverCheck = selectedDriver ? driverAssignability(selectedDriver) : null;
 
   const resetBuilder = () => {
     setServiceType('taxi');
@@ -920,14 +922,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
                   </div>
                   <div>
                     <label className={labelCls}>Preferred vehicle</label>
-                    <select value={preferredVehicleId} onChange={(e) => setPreferredVehicleId(e.target.value)} className={inputCls}>
-                      <option value="">— decide at trip planning —</option>
-                      {vehicles.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.displayRegNo} {v.makeModel ? `· ${v.makeModel}` : ''}
-                        </option>
-                      ))}
-                    </select>
+                    <VehiclePicker vehicles={vehicles} value={preferredVehicleId} onChange={setPreferredVehicleId} emptyLabel="Decide at trip planning" className={inputCls} />
                     <div className="mt-1">
                       <EntityFlagBadge flags={vehicleFlags} />
                     </div>
@@ -1369,7 +1364,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
                 </div>
                 <div className="flex gap-2 items-end">
                   <input value={newTraveller.name} onChange={(e) => setNewTraveller({ ...newTraveller, name: e.target.value })} placeholder="Name" className={inputCls} aria-label="Traveller name" />
-                  <input value={newTraveller.phone || ''} onChange={(e) => setNewTraveller({ ...newTraveller, phone: e.target.value })} placeholder="Contact number" className={`${inputCls} font-mono`} aria-label="Traveller phone" />
+                  <input value={newTraveller.phone || ''} onChange={(e) => setNewTraveller({ ...newTraveller, phone: e.target.value })} placeholder="WhatsApp / phone number" className={`${inputCls} font-mono`} aria-label="Traveller phone" />
                   <button
                     type="button"
                     disabled={!newTraveller.name.trim()}

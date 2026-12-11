@@ -13,6 +13,7 @@ import {
 import { CustomerEnquiry, CustomerType, VehicleCategory, SalesSource, CUSTOMER_TYPE_LABELS, SALES_SOURCE_LABELS, SERVICE_TYPE_LABELS, ServiceType, inferServiceType } from '../../engine/dispatch/types';
 import { ServiceBadge } from './ServiceBadge';
 import { DispatchService } from '../../services/dispatchService';
+import { enquiryDays, upcomingEnquiries } from '../../engine/dispatch/enquiries';
 
 interface EnquiriesViewProps {
   onNavigateToQuote?: (target?: { enquiryId?: string; quoteId?: string }) => void;
@@ -39,6 +40,8 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
   const [tourAdults, setTourAdults] = useState('');
   const [tourChildren, setTourChildren] = useState('');
   const [tourHotelCategory, setTourHotelCategory] = useState('');
+  const [tourRooms, setTourRooms] = useState('');
+  const [byTravelDate, setByTravelDate] = useState(false);
   const [pickupLocation, setPickupLocation] = useState('');
   const [dropLocation, setDropLocation] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
@@ -79,6 +82,7 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
             tourAdults: parseInt(tourAdults, 10) || undefined,
             tourChildren: parseInt(tourChildren, 10) || undefined,
             tourHotelCategory: tourHotelCategory || undefined,
+            tourRooms: parseInt(tourRooms, 10) || undefined,
           }
         : {}),
       pickupLocation,
@@ -107,10 +111,12 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
     setTourAdults('');
     setTourChildren('');
     setTourHotelCategory('');
+    setTourRooms('');
     await loadData();
   };
 
-  const filtered = enquiries.filter(
+  const today = new Date().toLocaleDateString('en-CA');
+  const filtered = (byTravelDate ? upcomingEnquiries(enquiries, today) : enquiries).filter(
     (e) => (activeFilter === 'all' || e.status === activeFilter) && (serviceFilter === 'all' || inferServiceType(e) === serviceFilter)
   );
 
@@ -180,6 +186,13 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
             {tab}
           </button>
         ))}
+        <button
+          onClick={() => setByTravelDate(!byTravelDate)}
+          aria-pressed={byTravelDate}
+          className={`px-3 py-1 text-xs font-semibold rounded-lg ${byTravelDate ? 'bg-brand text-white' : 'text-ink-soft hover:text-ink bg-paper'}`}
+        >
+          Upcoming, by travel date
+        </button>
         <select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value as any)} className="ml-auto text-xs border border-line rounded-lg px-2 py-1" aria-label="Filter by service">
           <option value="all">All services</option>
           {(Object.keys(SERVICE_TYPE_LABELS) as ServiceType[]).map((t) => (
@@ -236,8 +249,20 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     </div>
                     <div className="text-[11px] text-ink-soft flex items-center gap-1 mt-0.5">
                       <Calendar className="w-3 h-3 text-ink-faint" />
-                      {enq.startDate} ({enq.estimatedDays} day{enq.estimatedDays > 1 ? 's' : ''})
+                      {enq.startDate}
+                      {enq.endDate && enq.endDate !== enq.startDate ? ` to ${enq.endDate}` : ''} ({enq.estimatedDays} day{enq.estimatedDays > 1 ? 's' : ''})
                     </div>
+                    {(enq.tourAdults || enq.tourChildren || enq.tourRooms || enq.tourHotelCategory) && (
+                      <div className="text-[11px] font-semibold text-violet-900">
+                        {[
+                          enq.tourAdults ? `${enq.tourAdults} adults` : '',
+                          enq.tourChildren ? `${enq.tourChildren} children` : '',
+                          enq.tourRooms ? `${enq.tourRooms} rooms` : '',
+                          enq.tourHotelCategory,
+                        ].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                    {enq.notes && <div className="text-[11px] text-ink-faint max-w-xs whitespace-pre-line">{enq.notes}</div>}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <div className="font-semibold text-ink uppercase flex items-center gap-1">
@@ -294,7 +319,7 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
       {/* Add Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-line max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-line max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 space-y-4">
             <h3 className="text-base font-bold text-ink flex items-center gap-2">
               <MessageSquare className="w-5 h-5 text-brand" />
               Capture New Customer Enquiry
@@ -426,6 +451,10 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     <input type="number" min={0} value={tourChildren} onChange={(e) => setTourChildren(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
                   </div>
                   <div>
+                    <label className="block font-semibold text-ink mb-1">Rooms</label>
+                    <input type="number" min={0} value={tourRooms} onChange={(e) => setTourRooms(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" aria-label="Rooms" />
+                  </div>
+                  <div>
                     <label className="block font-semibold text-ink mb-1">Hotel category</label>
                     <select value={tourHotelCategory} onChange={(e) => setTourHotelCategory(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg">
                       <option value="">Not decided</option>
@@ -466,7 +495,12 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     type="date"
                     required
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      const end = endDate < e.target.value ? e.target.value : endDate;
+                      setEndDate(end);
+                      setEstimatedDays(String(enquiryDays(e.target.value, end)));
+                    }}
                     className="w-full px-3 py-2 border border-line rounded-lg focus:border-brand focus:outline-none font-mono"
                   />
                 </div>
@@ -476,7 +510,10 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     type="date"
                     required
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setEstimatedDays(String(enquiryDays(startDate, e.target.value)));
+                    }}
                     className="w-full px-3 py-2 border border-line rounded-lg focus:border-brand focus:outline-none font-mono"
                   />
                 </div>

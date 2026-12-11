@@ -140,7 +140,7 @@ export const VehicleModal: React.FC<Props> = ({ vehicle, vendors, onClose, onSav
               <select value={f.vendorId || ''} onChange={(e) => set({ vendorId: e.target.value })} className={input}>
                 <option value="">— pick vendor —</option>
                 {vendors
-                  .filter((v) => v.vendorType === 'vehicle')
+                  .filter((v) => v.vendorType === 'vehicle' && (!v.isBlocked || v.id === f.vendorId))
                   .filter((v) => {
                     const q = vendorQuery.trim().toLowerCase();
                     if (!q || v.id === f.vendorId) return true;
