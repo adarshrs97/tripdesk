@@ -27,6 +27,9 @@ import { FlagsService } from './flagsService';
 import { InternalFlag } from '../engine/flags';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { invalidateMasterLists } from './mastersService';
+import type { RewardTerms } from '../engine/referrals';
+import { ReferralService } from './referralService';
+import { rewardBaseFromBreakdown } from '../engine/referrals';
 import { MastersService, driverAssignability } from './mastersService';
 
 export interface ActivityMasterItem {
@@ -68,6 +71,9 @@ export interface CreateQuoteParams {
   customerType: CustomerType;
   salesSource?: SalesSource;
   agentName?: string;
+  referrerId?: string;
+  referrerName?: string;
+  referralTerms?: RewardTerms;
   pickupLocation: string;
   dropLocation: string;
   startDate: string;
@@ -215,6 +221,9 @@ function bookingToRow(b: Booking): Record<string, any> {
       invoiceId: b.invoiceId,
       invoiceNumber: (b as any).invoiceNumber,
       serviceType: b.serviceType,
+      referrerId: b.referrerId,
+      referrerName: b.referrerName,
+      referralTerms: b.referralTerms,
     },
     created_at: b.createdAt,
     updated_at: b.updatedAt,
@@ -234,6 +243,9 @@ function rowToBooking(r: any): Booking {
     customerType: r.customer_type,
     salesSource: r.sales_source,
     agentName: r.agent_name || undefined,
+    referrerId: p.referrerId,
+    referrerName: p.referrerName,
+    referralTerms: p.referralTerms,
     pickupDateTime: r.pickup_datetime || '',
     returnDateTime: r.return_datetime || '',
     pickupAddress: r.pickup_address || '',
@@ -497,6 +509,9 @@ export class DispatchService {
       customerType: params.customerType,
       salesSource: params.salesSource || (params.agentName ? 'agent' : 'direct'),
       agentName: params.agentName,
+      referrerId: params.referrerId,
+      referrerName: params.referrerName,
+      referralTerms: params.referralTerms,
       date: today(),
       validUntil: new Date(Date.now() + validDays * 86400000).toISOString().slice(0, 10),
       pickupLocation: params.trip?.pickupPlace || params.pickupLocation,
@@ -683,6 +698,9 @@ export class DispatchService {
       customerType: quote.customerType,
       salesSource: quote.salesSource,
       agentName: quote.agentName,
+      referrerId: quote.referrerId,
+      referrerName: quote.referrerName,
+      referralTerms: quote.referralTerms,
       pickupDateTime: `${quote.trip?.pickupDate || quote.startDate}T${pickupTime.length === 5 ? pickupTime : '08:00'}:00`,
       returnDateTime: `${quote.trip?.dropDate || quote.endDate}T20:00:00`,
       pickupAddress: quote.trip?.pickupPlace || quote.pickupLocation,
@@ -708,6 +726,7 @@ export class DispatchService {
     this.bookings.unshift(newBooking);
     await dbUpsert('bookings', bookingToRow(newBooking));
     await dbUpsert('quotes', quoteToRow(quote));
+    await this.earnReferralReward(newBooking, quote);
     return newBooking;
   }
 
@@ -906,6 +925,32 @@ export class DispatchService {
     this.dutySlips.unshift(newDutySlip);
     await dbUpsert('bookings', bookingToRow(booking));
     return newDutySlip;
+  }
+
+  /**
+   * A booking from a referred guest earns the referrer a reward (their usual terms, or those set for this guest).
+   * The booking is never held up by this: if it fails, the booking stays and the reward can be added by hand.
+   */
+  private static async earnReferralReward(booking: Booking, quote: Quote): Promise<void> {
+    if (!booking.referrerId) return;
+    try {
+      const referrer = (await ReferralService.listReferrers()).find((r) => r.id === booking.referrerId);
+      const terms = booking.referralTerms || (referrer ? { rewardType: referrer.rewardType, rewardValue: referrer.rewardValue } : undefined);
+      if (!terms) return;
+      await ReferralService.createForBooking(booking, booking.referrerId, terms, rewardBaseFromBreakdown(quote.breakdown));
+    } catch (err) {
+      console.warn('[dispatch] referral reward not recorded:', err);
+    }
+  }
+
+  /** The trip is done: marks the booking completed (the driver closing the duty slip does this too). */
+  static async markBookingCompleted(id: string): Promise<void> {
+    const booking = await this.getBookingById(id);
+    if (!booking) throw new Error('Booking not found.');
+    if (booking.status === 'cancelled') throw new Error('A cancelled booking cannot be completed.');
+    booking.status = 'completed';
+    booking.updatedAt = nowIso();
+    await dbUpsert('bookings', bookingToRow(booking));
   }
 
   // --- Invoicing a booking ---

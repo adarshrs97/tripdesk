@@ -304,6 +304,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                   <td className="px-4 py-3 whitespace-nowrap">
                     {b.customerType ? CUSTOMER_TYPE_LABELS[b.customerType] : '—'}
                     {b.agentName && <div className="text-[10px] text-ink-faint">via {b.agentName}</div>}
+                    {b.referrerName && <div className="text-[10px] text-ink-faint">referred by {b.referrerName}</div>}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <span className="flex items-center gap-1">
@@ -370,6 +371,22 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                     })()}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-right space-x-2">
+                    {b.status !== 'completed' && b.status !== 'cancelled' && (
+                      <button
+                        onClick={async () => {
+                          if (!window.confirm(`Mark booking ${b.bookingNumber} as completed? ${b.referrerName ? `${b.referrerName}'s reward becomes payable.` : ''}`)) return;
+                          try {
+                            await DispatchService.markBookingCompleted(b.id);
+                            await loadData();
+                          } catch (err: any) {
+                            window.alert(err?.message || 'Could not mark the booking completed.');
+                          }
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold rounded bg-paper border border-line text-ink hover:border-brand"
+                      >
+                        Mark completed
+                      </button>
+                    )}
                     {b.status !== 'completed' && (
                       <button onClick={() => handleOpenAllocate(b)} className="px-2.5 py-1 text-xs font-semibold rounded bg-paper border border-line text-ink hover:border-brand">
                         {vehicleNameOf(b) ? 'Re-assign' : 'Assign vehicle'}

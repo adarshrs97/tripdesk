@@ -4,6 +4,8 @@
  * Customer types selectable at the top of the Quote Builder (§4.1a).
  * 'school' is kept for existing per-trip clients billed on Format B.
  */
+import type { RewardTerms } from '../referrals';
+
 export type CustomerType = 'individual' | 'group' | 'agent' | 'corporate' | 'long_term' | 'hotel_contract' | 'school';
 
 export const CUSTOMER_TYPE_LABELS: Record<CustomerType, string> = {
@@ -69,6 +71,11 @@ export interface CustomerEnquiry {
   customerType: CustomerType;
   salesSource?: SalesSource;
   agentName?: string;
+  /** Referred by someone who is not an agent (hotel staff etc.); rewarded when the trip is done. */
+  referrerId?: string;
+  referrerName?: string;
+  /** Reward for this guest if it differs from the referrer's usual terms. */
+  referralTerms?: RewardTerms;
   /** Person to talk to (when the customer is a company, group or agent). */
   contactPerson?: string;
   /** Region / location the enquiry is for, e.g. Munnar, North Kerala. */
@@ -287,6 +294,9 @@ export interface Quote {
   customerType: CustomerType;
   salesSource?: SalesSource;
   agentName?: string;
+  referrerId?: string;
+  referrerName?: string;
+  referralTerms?: RewardTerms;
   date: string;
   validUntil: string;
   // Kept for list views & older records (mirrors trip.pickupPlace / dropPlace / dates)
@@ -343,6 +353,9 @@ export interface Booking {
   customerType?: CustomerType;
   salesSource?: SalesSource;
   agentName?: string;
+  referrerId?: string;
+  referrerName?: string;
+  referralTerms?: RewardTerms;
   pickupDateTime: string; // ISO
   returnDateTime: string; // ISO
   pickupAddress: string;

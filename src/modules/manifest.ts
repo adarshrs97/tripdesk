@@ -130,6 +130,18 @@ export const INITIAL_MODULES: ModuleManifest[] = [
 
   // OPTIONAL OPERATIONS MODULES
   {
+    id: 'mod-referrers',
+    name: 'Referrers & Rewards',
+    description: 'People who send us guests (hotel staff and others), their fixed or percentage reward, and what is due and paid.',
+    category: 'operations',
+    isCore: false,
+    isEnabled: true,
+    navParent: 'customers',
+    navLabel: 'Referrers & Rewards',
+    viewId: 'referrers',
+    iconName: 'Users',
+  },
+  {
     id: 'mod-enquiries',
     name: 'Customer Enquiries & Charters',
     description: 'Lead capture and incoming charter requests from phone, email, and WhatsApp.',

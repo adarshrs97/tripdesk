@@ -10,7 +10,7 @@ import type { ViewId } from '../types';
 /** Page order in the document follows the work flow. */
 export const DOC_PAGE_ORDER: ViewId[] = [
   'dashboard', 'ledger', 'dailytrips', 'driver', 'approvals', 'invoices', 'receivables', 'templates',
-  'customers', 'enquiries', 'quotes', 'itineraries', 'bookings', 'tripplanning',
+  'customers', 'referrers', 'enquiries', 'quotes', 'itineraries', 'bookings', 'tripplanning',
   'fleet', 'compliance', 'staff', 'expenses',
   'flags', 'accounts', 'reports', 'settings', 'suppliers',
 ];

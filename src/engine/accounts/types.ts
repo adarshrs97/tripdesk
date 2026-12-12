@@ -66,6 +66,8 @@ export type VendorType =
   | 'workshop_service'
   | 'fuel_station_credit'
   | 'spare_parts'
+  | 'tyres'
+  | 'insurance'
   | 'rto_permit'
   | 'other';
 
@@ -74,6 +76,8 @@ export type PayableStatus = 'unpaid' | 'part_paid' | 'paid';
 export interface VendorPayable {
   id: string;
   vendorName: string;
+  /** The saved vendor this bill is from, when picked. */
+  vendorId?: string | null;
   vendorType: VendorType;
   billNo?: string | null;
   billDate: string;

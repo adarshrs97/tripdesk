@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { CustomerEnquiry, CustomerType, VehicleCategory, SalesSource, CUSTOMER_TYPE_LABELS, SALES_SOURCE_LABELS, SERVICE_TYPE_LABELS, ServiceType, inferServiceType } from '../../engine/dispatch/types';
 import { ServiceBadge } from './ServiceBadge';
+import { ReferrerPicker, ReferralValue } from '../referrals/ReferrerPicker';
 import { DispatchService } from '../../services/dispatchService';
 import { enquiryDays, upcomingEnquiries } from '../../engine/dispatch/enquiries';
 
@@ -31,6 +32,7 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
   const [customerType, setCustomerType] = useState<CustomerType>('individual');
   const [salesSource, setSalesSource] = useState<SalesSource>('direct');
   const [agentName, setAgentName] = useState('');
+  const [referral, setReferral] = useState<ReferralValue>({});
   const [contactPerson, setContactPerson] = useState('');
   const [region, setRegion] = useState('');
   const [requirement, setRequirement] = useState('Vehicle with driver');
@@ -72,6 +74,7 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
       customerType,
       salesSource,
       agentName: salesSource === 'agent' || customerType === 'agent' ? agentName || undefined : undefined,
+      ...referral,
       contactPerson: contactPerson.trim() || undefined,
       region: region.trim() || undefined,
       requirement: serviceType === 'tour_package' ? 'Tour package' : requirement,
@@ -112,6 +115,7 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
     setTourChildren('');
     setTourHotelCategory('');
     setTourRooms('');
+    setReferral({});
     await loadData();
   };
 
@@ -398,6 +402,7 @@ export const EnquiriesView: React.FC<EnquiriesViewProps> = ({ onNavigateToQuote 
                     <input value={agentName} onChange={(e) => setAgentName(e.target.value)} className="w-full px-3 py-2 border border-line rounded-lg" />
                   </div>
                 )}
+                <ReferrerPicker value={referral} onChange={setReferral} />
                 {serviceType !== 'tour_package' && (
                   <div>
                     <label className="block font-semibold text-ink mb-1">Asking for</label>

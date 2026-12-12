@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Vehicle, Driver, Vendor, MastersService, driverAssignability, FUEL_LABELS, areaText } from '../../services/mastersService';
+import { Vehicle, Driver, Vendor, MastersService, driverAssignability, FUEL_LABELS, areaText, VENDOR_TYPE_LABELS, isServiceVendor } from '../../services/mastersService';
 import { OwnerDriverModal } from './OwnerDriverModal';
 import { searchVehicles, vehicleModel } from '../common/vehicleSearch';
 import { DriverOnboardingModal } from './DriverOnboardingModal';
 import { useAuth } from '../../context/AuthContext';
 import { VehicleModal } from './VehicleModal';
+import { VendorBillsModal } from './VendorBillsModal';
 import { VendorModal, vendorTermsSummary } from './VendorModal';
 import { allPhones } from '../common/PhoneListInput';
 import { FlagsService } from '../../services/flagsService';
@@ -39,6 +40,7 @@ export const FleetView: React.FC = () => {
   const [allFlags, setAllFlags] = useState<InternalFlag[]>([]);
   const [driverModal, setDriverModal] = useState<{ open: boolean; driver: Driver | null }>({ open: false, driver: null });
   const [vendorForm, setVendorForm] = useState<Partial<Vendor> | null>(null);
+  const [billsVendor, setBillsVendor] = useState<Vendor | null>(null);
   const [search, setSearch] = useState('');
   const [vendorCat, setVendorCat] = useState<'all' | 'permanent' | 'on_call'>('all');
   const [vehicleCat, setVehicleCat] = useState<'all' | 'permanent' | 'on_call'>('all');
@@ -433,12 +435,12 @@ export const FleetView: React.FC = () => {
               {vendors.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-ink-soft">
-                    No vendors yet. Add the owners of hired vehicles, hotels and activity providers here.
+                    No vendors yet. Add the owners of hired vehicles, hotels, activity providers, workshops, tyre shops and insurers here.
                   </td>
                 </tr>
               ) : (
                 vendors
-                  .filter((v) => (vendorCat === 'all' || (v.engagement || 'permanent') === vendorCat) && hit(v.name, v.vendorType, v.contactPerson, v.altContactPerson, v.email, v.address, ...allPhones(v.phone, v.extraPhones), v.altPhone, v.engagement === 'on_call' ? 'on call' : 'permanent', ...(v.operatingAreas || []).map(areaText), v.notes, v.blockReason, v.isBlocked ? 'blocked' : ''))
+                  .filter((v) => (vendorCat === 'all' || (v.engagement || 'permanent') === vendorCat) && hit(v.name, v.vendorType, VENDOR_TYPE_LABELS[v.vendorType], v.contactPerson, v.altContactPerson, v.email, v.address, ...allPhones(v.phone, v.extraPhones), v.altPhone, v.engagement === 'on_call' ? 'on call' : 'permanent', ...(v.operatingAreas || []).map(areaText), v.notes, v.blockReason, v.isBlocked ? 'blocked' : ''))
                   .map((v) => (
                   <tr key={v.id} className="hover:bg-paper/50 cursor-pointer" onClick={() => setVendorForm(v)}>
                     <td className="px-4 py-2 font-semibold text-ink">
@@ -454,7 +456,14 @@ export const FleetView: React.FC = () => {
                         {v.engagement === 'on_call' ? 'On call' : 'Permanent'}
                       </span>
                     </td>
-                    <td className="px-4 py-2 capitalize">{v.vendorType}</td>
+                    <td className="px-4 py-2">
+                      {VENDOR_TYPE_LABELS[v.vendorType] || v.vendorType}
+                      {isServiceVendor(v.vendorType) && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setBillsVendor(v); }} className="ml-2 text-[11px] font-semibold text-brand hover:underline">
+                          Bills
+                        </button>
+                      )}
+                    </td>
                     <td className="px-4 py-2">
                       {v.contactPerson} {allPhones(v.phone, v.extraPhones).map((p) => <span key={p} className="font-mono text-ink-faint mr-1">{p}</span>)}
                       {(v.altContactPerson || v.altPhone) && (
@@ -513,6 +522,7 @@ export const FleetView: React.FC = () => {
         />
       )}
 
+      {billsVendor && <VendorBillsModal vendor={billsVendor} onClose={() => setBillsVendor(null)} />}
       {vendorForm && (
         <VendorModal
           vendor={vendorForm}

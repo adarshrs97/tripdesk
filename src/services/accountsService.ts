@@ -318,6 +318,7 @@ export class AccountsService {
           return data.map((r: any) => ({
             id: r.id,
             vendorName: r.vendor_name,
+            vendorId: r.vendor_id || null,
             vendorType: r.vendor_type,
             billNo: r.bill_no,
             billDate: r.bill_date,
@@ -345,6 +346,7 @@ export class AccountsService {
     const newPayable: VendorPayable = {
       id: crypto.randomUUID(),
       vendorName: input.vendorName,
+      vendorId: input.vendorId,
       vendorType: input.vendorType,
       billNo: input.billNo,
       billDate: input.billDate,
@@ -364,6 +366,7 @@ export class AccountsService {
         const { error } = await supabase.from('vendor_payables').insert({
           id: newPayable.id,
           vendor_name: newPayable.vendorName,
+          ...(newPayable.vendorId ? { vendor_id: newPayable.vendorId } : {}),
           vendor_type: newPayable.vendorType,
           bill_no: newPayable.billNo || null,
           bill_date: newPayable.billDate,

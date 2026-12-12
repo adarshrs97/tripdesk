@@ -22,6 +22,7 @@ import {
   EmiSchedule,
 } from '../../engine/accounts/types';
 import { AccountsService } from '../../services/accountsService';
+import { ServiceVendorInput } from '../common/ServiceVendorInput';
 
 export const AccountsHub: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'cash' | 'bank' | 'payables' | 'emi'>('cash');
@@ -54,6 +55,7 @@ export const AccountsHub: React.FC = () => {
 
   const [payableForm, setPayableForm] = useState({
     vendorName: '',
+    vendorId: null as string | null,
     vendorType: 'workshop_service' as any,
     billNo: '',
     billDate: new Date().toISOString().slice(0, 10),
@@ -209,6 +211,7 @@ export const AccountsHub: React.FC = () => {
     try {
       await AccountsService.createVendorPayable({
         vendorName: payableForm.vendorName,
+        vendorId: payableForm.vendorId,
         vendorType: payableForm.vendorType,
         billNo: payableForm.billNo || null,
         billDate: payableForm.billDate,
@@ -219,6 +222,7 @@ export const AccountsHub: React.FC = () => {
       setShowAddPayableModal(false);
       setPayableForm({
         vendorName: '',
+        vendorId: null,
         vendorType: 'workshop_service',
         billNo: '',
         billDate: new Date().toISOString().slice(0, 10),
@@ -1071,10 +1075,10 @@ export const AccountsHub: React.FC = () => {
             <form onSubmit={handleAddPayable} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">Vendor Name</label>
-                <input
-                  type="text"
-                  value={payableForm.vendorName}
-                  onChange={(e) => setPayableForm({ ...payableForm, vendorName: e.target.value })}
+                <ServiceVendorInput
+                  name={payableForm.vendorName}
+                  vendorId={payableForm.vendorId}
+                  onChange={(vendorName, vendorId) => setPayableForm({ ...payableForm, vendorName, vendorId })}
                   className="w-full border rounded-lg p-2 text-sm"
                   placeholder="e.g. City Automobile Spares"
                   required
@@ -1092,6 +1096,8 @@ export const AccountsHub: React.FC = () => {
                     <option value="workshop_service">Workshop Service</option>
                     <option value="fuel_station_credit">Fuel Station Credit</option>
                     <option value="spare_parts">Spare Parts</option>
+                    <option value="tyres">Tyres</option>
+                    <option value="insurance">Insurance</option>
                     <option value="attached_vehicle">Attached Vehicle Payout</option>
                     <option value="rto_permit">RTO / Permit Fee</option>
                     <option value="other">Other</option>

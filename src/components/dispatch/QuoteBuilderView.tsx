@@ -52,6 +52,7 @@ import { InternalFlag } from '../../engine/flags';
 import { EntityFlagBadge } from '../flags/EntityFlagBadge';
 import { useSuppliers } from '../../context/SupplierContext';
 import { InfoTip } from '../help/InfoTip';
+import { ReferrerPicker, ReferralValue } from '../referrals/ReferrerPicker';
 
 interface QuoteBuilderViewProps {
   initialEnquiryId?: string;
@@ -169,6 +170,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
   const [customerType, setCustomerType] = useState<CustomerType>('individual');
   const [salesSource, setSalesSource] = useState<SalesSource>('direct');
   const [agentName, setAgentName] = useState('');
+  const [referral, setReferral] = useState<ReferralValue>({});
   const [agentContact, setAgentContact] = useState<AgentContact>({});
   const [region, setRegion] = useState('');
   const [extraItems, setExtraItems] = useState<QuoteExtraItem[]>([]);
@@ -248,6 +250,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
         setCustomerType(BUILDER_TYPES.includes(e.customerType) ? e.customerType : 'individual');
         setSalesSource(e.salesSource || 'direct');
         setAgentName(e.agentName || '');
+        setReferral({ referrerId: e.referrerId, referrerName: e.referrerName, referralTerms: e.referralTerms });
         setRegion(e.region || '');
         if (e.contactPerson && e.customerType === 'agent') setAgentContact({ name: e.contactPerson });
         setCustomerName(e.customerName);
@@ -378,6 +381,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
     setCustomerType('individual');
     setSalesSource('direct');
     setAgentName('');
+    setReferral({});
     setAgentContact({});
     setRegion('');
     setExtraItems([]);
@@ -467,6 +471,9 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
         customerType,
         salesSource,
         agentName: salesSource === 'agent' || customerType === 'agent' ? agentName.trim() || undefined : undefined,
+        referrerId: referral.referrerId,
+        referrerName: referral.referrerName,
+        referralTerms: referral.referrerId ? referral.referralTerms : undefined,
         agentContact:
           (salesSource === 'agent' || customerType === 'agent') && Object.values(agentContact).some((v) => v && String(v).trim())
             ? agentContact
@@ -781,6 +788,7 @@ export const QuoteBuilderView: React.FC<QuoteBuilderViewProps> = ({ onNavigateTo
                     <input value={agentName} onChange={(e) => setAgentName(e.target.value)} className={inputCls} placeholder="Who brought the guest" />
                   </div>
                 )}
+                <ReferrerPicker value={referral} onChange={setReferral} />
                 <div>
                   <label className={labelCls}>Region / location</label>
                   <input value={region} onChange={(e) => setRegion(e.target.value)} className={inputCls} placeholder="e.g. Munnar, Alleppey" />

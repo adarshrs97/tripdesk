@@ -45,6 +45,7 @@ export type ViewId =
   | 'receivables'
   | 'customers'
   | 'enquiries'
+  | 'referrers'
   | 'quotes'
   | 'itineraries'
   | 'bookings'

@@ -249,6 +249,8 @@ Booking trips are recorded on the booking's duty slip, not in the monthly contra
 - **Find any trip:** search all dates, or list **Upcoming trips**, on the Daily Trips page.
 - **Future bookings:** record them as enquiries (Tour package for rooms and activities, with adults and rooms) and view **Upcoming, by travel date**.
 - **Vehicle bills:** Compliance Calendar → **Add maintenance / repair cost**; see them under **Maintenance & costs**.
+- **Referrers & rewards:** Customers → **Referrers & Rewards**. Keep the people who send guests but are not agents (hotel front office and others) with their usual reward, fixed or a percentage. Choose **Referred by** on an enquiry or quote; a reward is created when the quote becomes a booking, becomes **Ready to pay** once the booking is completed, and is recorded with **Mark paid**. Totals show what is ready, waiting and paid by month.
+- **Workshops, tyre shops, insurers:** add them as vendors (Fleet & Drivers → Vendors, type Workshop / Tyre shop / Insurance / Spare parts). Pick them by name on a maintenance cost or a vendor bill, then press **Bills** on the vendor to see everything recorded against them.
 - **Customers:** state and country; optional **Usual travel** (Transfer, or Tourist → Temples / Sightseeing / Both) for individuals and groups. Co-travellers’ names and WhatsApp numbers are added on the quote, under **Travellers (optional)**.
 
 ### New in v1.9.0 (December 2026): Daily Trips (loose / on-call)

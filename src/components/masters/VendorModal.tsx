@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { Vendor, MastersService, OperatingArea } from '../../services/mastersService';
+import { Vendor, MastersService, OperatingArea, VENDOR_TYPE_LABELS, VendorType, isServiceVendor } from '../../services/mastersService';
 import { useAuth } from '../../context/AuthContext';
 import { PhoneListInput } from '../common/PhoneListInput';
 
@@ -30,6 +30,7 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
   const areas: OperatingArea[] = f.operatingAreas?.length ? f.operatingAreas : [{ country: 'India' }];
   const setArea = (i: number, p: OperatingArea) => set({ operatingAreas: areas.map((a, j) => (j === i ? { ...a, ...p } : a)) });
   const onCall = f.engagement === 'on_call';
+  const serviceVendor = isServiceVendor(f.vendorType);
   const plusExtras = f.onCallRateMode === 'rate_plus_extras';
 
   useEffect(() => {
@@ -103,11 +104,16 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
             <div>
               <label className={label}>Type</label>
               <select value={f.vendorType || 'vehicle'} onChange={(e) => set({ vendorType: e.target.value as Vendor['vendorType'] })} className={input}>
-                <option value="vehicle">Vehicle</option>
-                <option value="hotel">Hotel / stay</option>
-                <option value="activity">Activity</option>
-                <option value="food">Food</option>
-                <option value="guide">Guide</option>
+                <optgroup label="For trips">
+                  {(['vehicle', 'hotel', 'activity', 'food', 'guide'] as VendorType[]).map((t) => (
+                    <option key={t} value={t}>{VENDOR_TYPE_LABELS[t]}</option>
+                  ))}
+                </optgroup>
+                <optgroup label="For vehicle upkeep and cover">
+                  {(['workshop', 'tyres', 'insurance', 'spares'] as VendorType[]).map((t) => (
+                    <option key={t} value={t}>{VENDOR_TYPE_LABELS[t]}</option>
+                  ))}
+                </optgroup>
                 <option value="other">Other</option>
               </select>
             </div>
@@ -159,10 +165,16 @@ export const VendorModal: React.FC<Props> = ({ vendor, vendors, onClose, onSaved
 
           <div>
             <label className={label}>Special notes (office only)</label>
-            <textarea rows={3} value={f.notes || ''} onChange={(e) => set({ notes: e.target.value })} className={input} placeholder="e.g. Pays by month end. Good for Munnar runs." />
+            <textarea rows={3} value={f.notes || ''} onChange={(e) => set({ notes: e.target.value })} className={input} placeholder={serviceVendor ? 'e.g. Does AC and electrical work. Credit 30 days. Ask for Suresh.' : 'e.g. Pays by month end. Good for Munnar runs.'} />
           </div>
 
-          {onCall && (
+          {serviceVendor && (
+            <p className="rounded-lg bg-brand-tint text-ink px-3 py-2">
+              Bills from this vendor are kept together: pick the name when you add a maintenance cost or a vendor bill, then open <b>Bills</b> on the vendor list.
+            </p>
+          )}
+
+          {onCall && !serviceVendor && (
             <fieldset className="border border-line rounded-xl p-4 space-y-3">
               <legend className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-ink-soft">Agreed terms</legend>
               <div role="radiogroup" aria-label="How this vendor is paid" className="flex flex-wrap gap-4">

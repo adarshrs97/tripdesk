@@ -29,6 +29,7 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   invoices: { title: 'Invoices & Billing', subtitle: 'Template-driven monthly contracts & package billing' },
   receivables: { title: 'Receivables & Payments', subtitle: 'Outstanding invoices, payments, TDS, credit notes and statements' },
   customers: { title: 'Customers & Contracts', subtitle: 'Directory of institutional, school and corporate clients' },
+  referrers: { title: 'Referrers & Rewards', subtitle: 'People who send us guests, and the rewards we pay them' },
   enquiries: { title: 'Customer Enquiries', subtitle: 'Lead capture and incoming charter requests' },
   quotes: { title: 'Quote Builder', subtitle: 'Instant multi-tier pricing with live document preview' },
   itineraries: { title: 'Itinerary Builder', subtitle: 'Write a day-by-day trip plan with Claude, step by step' },

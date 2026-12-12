@@ -10,6 +10,7 @@ const Dashboard = lazy(() => import('./components/dashboard/Dashboard').then((m)
 const SupplierProfileManager = lazy(() => import('./components/suppliers/SupplierProfileManager').then((m) => ({ default: m.SupplierProfileManager })));
 const SettingsManager = lazy(() => import('./components/settings/SettingsManager').then((m) => ({ default: m.SettingsManager })));
 const CustomersView = lazy(() => import('./components/masters/CustomersView').then((m) => ({ default: m.CustomersView })));
+const ReferrersView = lazy(() => import('./components/referrals/ReferrersView').then((m) => ({ default: m.ReferrersView })));
 const FleetView = lazy(() => import('./components/masters/FleetView').then((m) => ({ default: m.FleetView })));
 const TemplateBuilder = lazy(() => import('./components/templates/TemplateBuilder').then((m) => ({ default: m.TemplateBuilder })));
 const DailyTripsView = lazy(() => import('./components/ledger/DailyTripsView').then((m) => ({ default: m.DailyTripsView })));
@@ -53,7 +54,7 @@ const AppContent: React.FC = () => {
     const hash = rawHash.split('?')[0] as ViewId;
     const validViews: ViewId[] = [
       'dashboard', 'ledger', 'dailytrips', 'invoices', 'receivables', 'customers', 'fleet',
-      'settings', 'suppliers', 'templates', 'driver', 'approvals', 'enquiries', 'quotes', 'itineraries', 'bookings', 'tripplanning', 'accounts', 'expenses', 'compliance', 'flags', 'reports', 'staff'
+      'settings', 'suppliers', 'templates', 'driver', 'approvals', 'enquiries', 'referrers', 'quotes', 'itineraries', 'bookings', 'tripplanning', 'accounts', 'expenses', 'compliance', 'flags', 'reports', 'staff'
     ];
     if (validViews.includes(hash)) return hash;
     return 'dashboard';
@@ -130,6 +131,9 @@ const AppContent: React.FC = () => {
 
       case 'fleet':
         return <FleetView />;
+
+      case 'referrers':
+        return <ReferrersView />;
 
       case 'enquiries':
         return (

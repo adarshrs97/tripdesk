@@ -141,10 +141,30 @@ export interface Driver {
   approvalOverrideAt?: string | null;
 }
 
+/** What a vendor supplies. Workshops, tyre shops, insurers and spares suppliers are service vendors (no vehicles or drivers). */
+export type VendorType = 'vehicle' | 'hotel' | 'activity' | 'food' | 'guide' | 'workshop' | 'tyres' | 'insurance' | 'spares' | 'other';
+
+export const VENDOR_TYPE_LABELS: Record<VendorType, string> = {
+  vehicle: 'Vehicle',
+  hotel: 'Hotel / stay',
+  activity: 'Activity',
+  food: 'Food',
+  guide: 'Guide',
+  workshop: 'Workshop / garage',
+  tyres: 'Tyre shop',
+  insurance: 'Insurance',
+  spares: 'Spare parts',
+  other: 'Other',
+};
+
+/** Vendors we pay for vehicle upkeep and cover rather than for a hired vehicle or a trip service. */
+export const SERVICE_VENDOR_TYPES: VendorType[] = ['workshop', 'tyres', 'insurance', 'spares'];
+export const isServiceVendor = (t?: string | null): boolean => SERVICE_VENDOR_TYPES.includes(t as VendorType);
+
 export interface Vendor {
   id: string;
   name: string;
-  vendorType: 'vehicle' | 'hotel' | 'activity' | 'food' | 'guide' | 'other';
+  vendorType: VendorType;
   contactPerson?: string | null;
   phone?: string | null;
   email?: string | null;
@@ -894,6 +914,7 @@ export function friendlyDbError(msg: string): string {
   if (/customers_gstin_check/.test(msg)) return 'GSTIN is not valid. It must be 15 characters, e.g. 32AAACV7757J2Z0.';
   if (/customers_pan_check/.test(msg)) return 'PAN is not valid. It must be 10 characters, e.g. AAACV7757J.';
   if (/customer_type_check/.test(msg)) return 'Customer type is not one of the allowed types.';
+  if (/vendors_vendor_type_check/.test(msg)) return 'This vendor type needs the latest database update. Ask for the update to be applied, then try again.';
   if (/duplicate key/.test(msg)) return 'A record with these details already exists.';
   return msg;
 }

@@ -19,6 +19,8 @@ export interface VehicleServiceLogInput {
   odometerReading: number;
   serviceType: 'periodic' | 'oil_change' | 'brake_pad' | 'tyres' | 'accidental' | 'general';
   workshopName: string;
+  /** The saved workshop / tyre shop vendor, when one was picked. */
+  workshopVendorId?: string | null;
   billAmount: number;
   billPhotoUrl?: string;
   notes?: string;
@@ -40,6 +42,7 @@ export interface ServiceLog {
   odometer: number;
   serviceType: keyof typeof SERVICE_LOG_LABELS;
   workshopName: string;
+  workshopVendorId?: string | null;
   amount: number;
   notes: string;
 }
@@ -212,6 +215,7 @@ export class ComplianceService {
       odometer: r.odometer_reading,
       serviceType: r.service_type,
       workshopName: r.workshop_name,
+      workshopVendorId: r.vendor_id || null,
       amount: Number(r.bill_amount || 0),
       notes: r.notes || '',
     }));
@@ -228,6 +232,8 @@ export class ComplianceService {
       odometer_reading: input.odometerReading,
       service_type: input.serviceType,
       workshop_name: input.workshopName,
+      // Only sent when picked, so a bill with no saved workshop still saves before the database update
+      ...(input.workshopVendorId ? { vendor_id: input.workshopVendorId } : {}),
       bill_amount: input.billAmount,
       bill_photo_url: input.billPhotoUrl || null,
       notes: input.notes || null,

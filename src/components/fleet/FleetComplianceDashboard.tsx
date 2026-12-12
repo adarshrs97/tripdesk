@@ -16,6 +16,7 @@ import { MastersService, Vehicle } from '../../services/mastersService';
 import { VehiclePicker } from '../common/VehiclePicker';
 import { vehicleLabel } from '../common/vehicleSearch';
 import { MoneyInput } from '../common/MoneyInput';
+import { ServiceVendorInput } from '../common/ServiceVendorInput';
 import {
   VehicleChecklistResult,
   DriverChecklistResult,
@@ -55,6 +56,7 @@ export const FleetComplianceDashboard: React.FC = () => {
   const [serviceOdo, setServiceOdo] = useState('');
   const [serviceType, setServiceType] = useState<ServiceLog['serviceType']>('periodic');
   const [workshopName, setWorkshopName] = useState('');
+  const [workshopVendorId, setWorkshopVendorId] = useState<string | null>(null);
   const [billAmount, setBillAmount] = useState<number | null>(null);
   const [serviceSuccess, setServiceSuccess] = useState<string | null>(null);
 
@@ -90,6 +92,7 @@ export const FleetComplianceDashboard: React.FC = () => {
         odometerReading: parseInt(serviceOdo, 10),
         serviceType,
         workshopName: workshopName.trim(),
+        workshopVendorId,
         billAmount: billAmount || 0,
         notes: serviceNotes.trim() || undefined,
       });
@@ -106,6 +109,7 @@ export const FleetComplianceDashboard: React.FC = () => {
       setServiceVehicleId('');
       setServiceOdo('');
       setWorkshopName('');
+      setWorkshopVendorId(null);
       setBillAmount(null);
       setServiceNotes('');
       setActiveTab('costs');
@@ -669,11 +673,11 @@ export const FleetComplianceDashboard: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-gray-700 font-semibold mb-1">Workshop / Service Center</label>
-                <input
-                  type="text"
-                  value={workshopName}
-                  onChange={(e) => setWorkshopName(e.target.value)}
+                <label className="block text-gray-700 font-semibold mb-1">Workshop / tyre shop / service centre</label>
+                <ServiceVendorInput
+                  name={workshopName}
+                  vendorId={workshopVendorId}
+                  onChange={(n, id) => { setWorkshopName(n); setWorkshopVendorId(id); }}
                   className="w-full border border-gray-300 rounded-lg px-2.5 py-2"
                 />
               </div>
